@@ -3526,6 +3526,32 @@ function clearSelectedInvoices() {
     updateInvoiceSelectionSummary(false);
 }
 
+function getExactClientInnByName(shopName) {
+    const cleanName = (shopName || '').trim();
+    if (window.allClientInns && window.allClientInns[cleanName] !== undefined) {
+        return String(window.allClientInns[cleanName] || '').replace(/\s+/g, '');
+    }
+    const clientObj = (clientsData || []).find(c => c.name && c.name.trim() === cleanName);
+    return clientObj && clientObj.inn ? String(clientObj.inn).replace(/\s+/g, '') : '';
+}
+
+function buildInvoiceSelectionItem(row) {
+    const id = String(row.dataset.id);
+    const shop = (row.dataset.shop || '').trim();
+    const inn = String(row.dataset.inn || getExactClientInnByName(shop) || '').replace(/\s+/g, '');
+    const total = parseFloat(row.dataset.total) || 0;
+    const paid = parseFloat(row.dataset.paid) || 0;
+    return {
+        id: id,
+        shop: shop,
+        inn: inn,
+        invNum: row.dataset.invNum || `#${id}`,
+        taxNum: row.dataset.taxNum || '',
+        paid: paid,
+        unpaid: Math.max(0, roundHalfUp(total - paid))
+    };
+}
+
 function toggleAllInvoicesOnPage(masterCb) {
     const saved = getSavedSelectedInvoices();
     document.querySelectorAll('.invoice-row-check').forEach(cb => {
@@ -3534,16 +3560,7 @@ function toggleAllInvoicesOnPage(masterCb) {
             cb.checked = masterCb.checked;
             const id = String(row.dataset.id);
             if (masterCb.checked) {
-                const total = parseFloat(row.dataset.total) || 0;
-                const paid = parseFloat(row.dataset.paid) || 0;
-                saved[id] = {
-                    id: id,
-                    shop: (row.dataset.shop || '').trim(),
-                    invNum: row.dataset.invNum || `#${id}`,
-                    taxNum: row.dataset.taxNum || '',
-                    paid: paid,
-                    unpaid: Math.max(0, roundHalfUp(total - paid))
-                };
+                saved[id] = buildInvoiceSelectionItem(row);
             } else {
                 delete saved[id];
             }
@@ -3563,16 +3580,7 @@ function updateInvoiceSelectionSummary(syncFromDom = true) {
             if (!row) return;
             const id = String(row.dataset.id);
             if (cb.checked) {
-                const total = parseFloat(row.dataset.total) || 0;
-                const paid = parseFloat(row.dataset.paid) || 0;
-                saved[id] = {
-                    id: id,
-                    shop: (row.dataset.shop || '').trim(),
-                    invNum: row.dataset.invNum || `#${id}`,
-                    taxNum: row.dataset.taxNum || '',
-                    paid: paid,
-                    unpaid: Math.max(0, roundHalfUp(total - paid))
-                };
+                saved[id] = buildInvoiceSelectionItem(row);
             } else {
                 delete saved[id];
             }
@@ -3666,6 +3674,15 @@ async function saveTaxInvoiceNumber(invoiceId) {
     }
 }
 
+function getExactClientDebtByName(shopName) {
+    const cleanName = (shopName || '').trim();
+    if (window.allClientDebts && window.allClientDebts[cleanName] !== undefined) {
+        return parseFloat(window.allClientDebts[cleanName]) || 0;
+    }
+    const clientObj = (clientsData || []).find(c => c.name && c.name.trim() === cleanName);
+    return clientObj ? (parseFloat(clientObj.debt) || 0) : null;
+}
+
 function openPaymentModal(invoiceId) {
     const row = document.querySelector(`#invoices-table-body tr[data-id="${invoiceId}"]`);
     document.getElementById('pay-invoice-id').value = invoiceId;
@@ -3678,8 +3695,8 @@ function openPaymentModal(invoiceId) {
     const paid = row ? (parseFloat(row.dataset.paid) || 0) : 0;
     const remaining = Math.max(0, roundHalfUp(total - paid));
 
-    const clientObj = (clientsData || []).find(c => c.name && c.name.trim() === shopName.trim());
-    const clientTotalDebt = clientObj ? (parseFloat(clientObj.debt) || 0) : remaining;
+    const exactDebt = getExactClientDebtByName(shopName);
+    const clientTotalDebt = exactDebt !== null ? exactDebt : remaining;
 
     const titleText = taxNum
         ? `Фактура: ${taxNum} <small style="color:#64748b; font-weight:600;">(${invNum})</small>`
@@ -3695,15 +3712,6 @@ function openPaymentModal(invoiceId) {
     openModal('modal-payment');
 }
 
-function getExactClientDebtByName(shopName) {
-    const cleanName = (shopName || '').trim();
-    if (window.allClientDebts && window.allClientDebts[cleanName] !== undefined) {
-        return parseFloat(window.allClientDebts[cleanName]) || 0;
-    }
-    const clientObj = (clientsData || []).find(c => c.name && c.name.trim() === cleanName);
-    return clientObj ? (parseFloat(clientObj.debt) || 0) : null;
-}
-
 function openBatchPaymentModal() {
     const selectedItems = Object.values(getSavedSelectedInvoices());
 
@@ -3711,13 +3719,21 @@ function openBatchPaymentModal() {
         return showToast("Выберите хотя бы один счет", "info");
     }
 
-    const shops = [...new Set(selectedItems.map(item => item.shop))];
-    const inns = [...new Set(selectedItems.map(item => (item.inn || '').trim()).filter(Boolean))];
-    const hasItemsWithoutInn = selectedItems.some(item => !(item.inn || '').trim());
+    const shops = [...new Set(selectedItems.map(item => (item.shop || '').trim()))];
+    const resolvedInns = selectedItems.map(item => {
+        const sName = (item.shop || '').trim();
+        const domRow = document.querySelector(`#invoices-table-body tr[data-id="${item.id}"]`);
+        const rawInn = item.inn || (domRow ? domRow.dataset.inn : '') || getExactClientInnByName(sName);
+        return String(rawInn || '').replace(/\s+/g, '');
+    });
+
+    const inns = [...new Set(resolvedInns.filter(Boolean))];
+    const hasItemsWithoutInn = resolvedInns.some(inn => inn === '');
 
     if (shops.length > 1 && (hasItemsWithoutInn || inns.length !== 1)) {
         return showToast("Нельзя оплатить сразу разные магазины! Выберите счета одного магазина или одной сети с общим ИНН.", "error");
     }
+
 
     const ids = selectedItems.map(item => item.id);
     const docLabels = selectedItems.map(item => item.taxNum ? `${item.taxNum} (${item.invNum})` : item.invNum);
