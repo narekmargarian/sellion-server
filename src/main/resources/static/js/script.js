@@ -3807,8 +3807,9 @@ function openReturnOffsetModal(invoiceId) {
         ? `Фактура: ${taxNum} <small style="color:#64748b; font-weight:600;">(${invNum})</small>`
         : `Счет: ${invNum}`;
 
-    const clientObj = (clientsData || []).find(c => c.name && c.name.trim() === shopName.trim());
-    const clientTotalDebt = clientObj ? (parseFloat(clientObj.debt) || 0) : remaining;
+    const exactDebt = getExactClientDebtByName(shopName);
+    const clientTotalDebt = exactDebt !== null ? exactDebt : remaining;
+
 
     document.getElementById('offset-invoice-display').innerHTML = `${titleText}<br><small style="color:#475569;">Магазин: ${shopName}</small>`;
     document.getElementById('offset-invoice-remaining').innerText = formatSmartJS(remaining) + ' ֏';
