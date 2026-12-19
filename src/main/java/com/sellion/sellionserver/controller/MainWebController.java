@@ -240,18 +240,22 @@ public class MainWebController {
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(2, RoundingMode.HALF_UP);
 
-        // Считаем, сколько из этих возвратов уже зачтено напрямую в счета периода через кнопку "↩️"
-        List<Long> periodInvoiceIds = periodInvoicesBySearch.stream()
-                .map(Invoice::getId)
-                .filter(Objects::nonNull)
-                .collect(Collectors.toList());
+        // Считаем все зачёты возвратов за период (независимо от даты самого счёта, в который был зачтён возврат)
+        Map<Long, String> invoiceShopMap = invoiceRepository.findAll().stream()
+                .filter(inv -> inv.getId() != null && inv.getShopName() != null)
+                .collect(Collectors.toMap(Invoice::getId, Invoice::getShopName, (a, b) -> a));
 
-        BigDecimal periodOffsetReturns = periodInvoiceIds.isEmpty() ? BigDecimal.ZERO :
-                paymentRepository.findAllByInvoiceIdIn(periodInvoiceIds).stream()
-                        .filter(p -> p.getComment() != null && p.getComment().startsWith("Зачет возврата"))
-                        .map(p -> p.getAmount() != null ? p.getAmount() : BigDecimal.ZERO)
-                        .reduce(BigDecimal.ZERO, BigDecimal::add)
-                        .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal periodOffsetReturns = paymentRepository.findAllByPaymentDateBetween(invStartDT, invEndDT).stream()
+                .filter(p -> p.getComment() != null && p.getComment().startsWith("Зачет возврата"))
+                .filter(p -> {
+                    if (searchTrimmed == null) return true;
+                    String pShop = invoiceShopMap.getOrDefault(p.getInvoiceId(), "").trim().toLowerCase();
+                    return pShop.contains(searchTrimmed) || shopsMatchingSearch.contains(pShop) || matchedShopNames.contains(pShop);
+                })
+                .map(p -> p.getAmount() != null ? p.getAmount() : BigDecimal.ZERO)
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP);
+
 
         // Незачтённый остаток возвратов за период (не уходит ниже 0)
         BigDecimal periodReturnsRemaining = periodTotalReturns.subtract(periodOffsetReturns).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);

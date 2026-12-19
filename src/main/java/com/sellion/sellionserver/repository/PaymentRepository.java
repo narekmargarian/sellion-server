@@ -10,4 +10,5 @@ import java.util.List;
 public interface PaymentRepository extends JpaRepository<Payment, Long> {
     List<Payment> findAllByInvoiceId(Long invoiceId);
     List<Payment> findAllByInvoiceIdIn(java.util.Collection<Long> invoiceIds);
+    List<Payment> findAllByPaymentDateBetween(java.time.LocalDateTime start, java.time.LocalDateTime end);
 }
