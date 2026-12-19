@@ -54,9 +54,11 @@ public class InvoiceService {
             throw new RuntimeException("Критическая ошибка: У заказа '" + cleanShopName + "' не указан ID менеджера!");
         }
 
-// Ищем строго по уникальной связке имени и менеджера
+// Ищем по связке имени и менеджера, а если клиента передали другому менеджеру — ищем среди активных по названию
         Client client = clientRepository.findByNameAndManagerId(cleanShopName, managerId)
+                .or(() -> clientRepository.findFirstByNameAndIsDeletedFalse(cleanShopName))
                 .orElseThrow(() -> new RuntimeException("Критическая ошибка: Магазин '" + cleanShopName + "' для менеджера ID " + managerId + " не найден в справочнике!"));
+
         String invoiceNumber = "INV-" + LocalDate.now().getYear() + "-" + order.getId();
 
         Invoice invoice = new Invoice();

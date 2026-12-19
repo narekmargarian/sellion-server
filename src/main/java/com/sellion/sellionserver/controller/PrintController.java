@@ -162,12 +162,9 @@ public class PrintController {
         LocalDate startDate = LocalDate.parse(start);
         LocalDate endDate = LocalDate.parse(end);
 
-        List<Transaction> transactions = transactionRepository.findAllByClientIdOrderByTimestampAsc(id)
-                .stream()
-                .filter(tx -> tx.getTimestamp() != null &&
-                        !tx.getTimestamp().toLocalDate().isBefore(startDate) &&
-                        !tx.getTimestamp().toLocalDate().isAfter(endDate))
-                .toList();
+        List<Transaction> transactions = transactionRepository.findAllByClientIdAndTimestampBetween(
+                id, startDate.atStartOfDay(), endDate.atTime(LocalTime.MAX));
+
 
         model.addAttribute("client", client);
         model.addAttribute("transactions", transactions);
@@ -426,12 +423,10 @@ public class PrintController {
                 .orElseThrow(() -> new RuntimeException("Счет не найден: " + id));
 
         // Фильтруем: только этот номер счета И только тип "PAYMENT"
-        List<Transaction> payments = transactionRepository.findAll().stream()
-                .filter(t -> t.getComment() != null
-                        && t.getComment().contains(inv.getInvoiceNumber())
-                        && "PAYMENT".equals(t.getType())) // <--- ТУТ ФИЛЬТР ТОЛЬКО ОПЛАТ
-                .sorted(Comparator.comparing(Transaction::getTimestamp))
-                .toList();
+        // Фильтруем: только этот номер счета И только тип "PAYMENT" напрямую в БД
+        List<Transaction> payments = transactionRepository
+                .findByTypeAndCommentContainingOrderByTimestampAsc("PAYMENT", inv.getInvoiceNumber());
+
 
         model.addAttribute("invoice", inv);
         model.addAttribute("payments", payments);

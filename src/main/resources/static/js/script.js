@@ -226,11 +226,22 @@ async function openClientDetails(id) {
             <div><small>Расчетный счет:</small><br><b>${client.bankAccount || '---'}</b></div>
             <div><small>Телефон:</small><br><b>${client.phone || '---'}</b></div>
             <!-- НОВОЕ ПОЛЕ -->
+           
             <div>
-                <small style="color: var(--accent); font-weight: 800;">ПРОЦЕНТ МАГАЗИНА:</small><br>
+                <small style="color: var(--accent); font-weight: 800;">БАЗОВЫЙ ПРОЦЕНТ:</small><br>
                 <b style="font-size: 14px; color: var(--accent);">${client.defaultPercent || 0}%</b>
             </div>
         </div>
+
+        ${(client.categoryDiscounts && Object.keys(client.categoryDiscounts).length > 0) ? `
+        <div style="margin-bottom: 12px; background: #f8fafc; padding: 10px 12px; border-radius: 10px; border: 1px solid #e2e8f0;">
+            <small style="color: #64748b; font-weight: 800; display:block; margin-bottom:6px;">СКИДКИ ПО КАТЕГОРИЯМ:</small>
+            <div style="display:flex; flex-wrap:wrap; gap:6px;">
+                ${Object.entries(client.categoryDiscounts).map(([cat, pct]) =>
+        `<span class="badge" style="background:#e0e7ff; color:#3730a3; padding:4px 8px; font-size:12px;">${cat}: <b>${pct}%</b></span>`
+    ).join('')}
+            </div>
+        </div>` : ''}
 
         <!-- БЛОК ВЫБОРА ПЕРИОДА -->
         <div style="margin-top:10px; background: #f1f5f9; padding: 12px; border-radius: 12px; border: 1px solid #cbd5e1;">
@@ -362,16 +373,38 @@ function enableClientEdit() {
             <div><label>Название банка</label><input type="text" id="edit-client-bank-name" value="${client.bankName || ''}"></div>
             <div><label>Расчетный счет</label><input type="text" id="edit-client-bank" value="${client.bankAccount || ''}"></div>
             <div><label>Телефон</label><input type="text" id="edit-client-phone" value="${client.phone || ''}"></div>
-            <!-- НОВОЕ ПОЛЕ ПРОЦЕНТА -->
+                        <!-- НОВОЕ ПОЛЕ ПРОЦЕНТА -->
             <div>
-                <label style="color: var(--accent); font-weight: 800;">Процент магазина (%)</label>
+                <label style="color: var(--accent); font-weight: 800;">Базовый процент (%)</label>
                 <input type="number" id="edit-client-percent"
                        value="${client.defaultPercent || 0}"
                        step="0.1"
                        style="border: 2px solid var(--accent); font-weight: bold;">
             </div>
         </div>
+
+        <div style="background: #f8fafc; padding: 12px; border-radius: 10px; border: 1px solid #cbd5e1; margin-bottom: 10px;">
+            <label style="font-size: 11px; font-weight: 800; color: var(--accent); display: block; margin-bottom: 8px;">
+                🏷 СКИДКИ ПО КАТЕГОРИЯМ (%) <small style="color:#64748b; font-weight:normal;">(оставьте пустым, чтобы действовал базовый процент)</small>
+            </label>
+            <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;">
+                ${[...new Set([
+        ...(productsData || []).map(p => (p.category || '').trim()).filter(c => c && c !== 'Без категории'),
+        ...Object.keys(client.categoryDiscounts || {})
+    ])].sort().map(cat => {
+        const existingVal = (client.categoryDiscounts && client.categoryDiscounts[cat] !== undefined && client.categoryDiscounts[cat] !== null)
+            ? client.categoryDiscounts[cat] : '';
+        return `
+                        <div style="display:flex; align-items:center; justify-content:space-between; background:#fff; padding:5px 8px; border-radius:6px; border:1px solid #e2e8f0;">
+                            <span style="font-size:12px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-right:6px;" title="${cat}">${cat}</span>
+                            <input type="number" step="0.1" min="0" max="100" class="edit-cat-discount-input" data-category="${cat}" value="${existingVal}" placeholder="база" style="width:62px; text-align:center; padding:2px 4px; border:1px solid #cbd5e1; border-radius:4px; font-size:12px;">
+                        </div>
+                    `;
+    }).join('')}
+            </div>
+        </div>
     `;
+
 
     document.getElementById('client-footer-actions').innerHTML = `
         <button class="btn-primary" style="background:#10b981" onclick="saveClientChanges(${client.id})">Сохранить</button>
@@ -379,23 +412,46 @@ function enableClientEdit() {
 }
 
 async function submitPayment() {
-    const data = {
-        invoiceId: document.getElementById('pay-invoice-id').value,
-        amount: parseFloat(document.getElementById('pay-amount').value),
-        comment: document.getElementById('pay-comment').value
-    };
+    const batchRaw = document.getElementById('pay-batch-ids')?.value;
+    const amount = parseFloat(document.getElementById('pay-amount').value);
+    const comment = document.getElementById('pay-comment').value;
 
-    const response = await fetch('/api/payments/register', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify(data)
-    });
+    if (isNaN(amount) || amount <= 0) {
+        return showToast("Введите корректную сумму оплаты!", "error");
+    }
 
-    if (response.ok) {
-        showToast("Оплата принята, долг клиента обновлен!");
-        location.reload();
+    if (batchRaw) {
+        const invoiceIds = JSON.parse(batchRaw);
+        const response = await fetch('/api/payments/register-batch', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({invoiceIds, amount, comment})
+        });
+
+        if (response.ok) {
+            sessionStorage.removeItem('sellion_selected_invoices');
+            showToast("Оплата по выбранным счетам принята!", "success");
+            location.reload();
+        }
     } else {
-        showToast("Ошибка при регистрации оплаты");
+        const data = {
+            invoiceId: document.getElementById('pay-invoice-id').value,
+            amount: amount,
+            comment: comment
+        };
+
+        const response = await fetch('/api/payments/register', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(data)
+        });
+
+        if (response.ok) {
+            sessionStorage.removeItem('sellion_selected_invoices');
+            showToast("Оплата принята, долг клиента обновлен!", "success");
+            location.reload();
+        }
+
     }
 }
 
@@ -441,6 +497,42 @@ async function openCreateClientModal() {
     if (percentInput) {
         percentInput.value = "0";
     }
+
+    // 2.1 Динамический блок скидок по категориям товаров
+    const clientForm = document.querySelector('#modal-client form');
+    if (clientForm) {
+        let catBlock = document.getElementById('new-client-category-discounts-block');
+        if (!catBlock) {
+            catBlock = document.createElement('div');
+            catBlock.id = 'new-client-category-discounts-block';
+            catBlock.style.cssText = 'margin-top: 12px; padding: 12px; background: #f8fafc; border-radius: 10px; border: 1px solid #cbd5e1;';
+            const footer = clientForm.querySelector('.modal-footer') || clientForm.lastElementChild;
+            clientForm.insertBefore(catBlock, footer);
+        }
+
+        const uniqueCategories = [...new Set((productsData || [])
+            .map(p => (p.category || '').trim())
+            .filter(c => c && c !== 'Без категории'))].sort();
+
+        if (uniqueCategories.length > 0) {
+            catBlock.innerHTML = `
+                <label style="font-size: 11px; font-weight: 800; color: var(--accent); display: block; margin-bottom: 8px;">
+                    🏷 ИНДИВИДУАЛЬНЫЕ СКИДКИ ПО КАТЕГОРИЯМ (%) <small style="color:#64748b; font-weight:normal;">(пусто = базовая скидка)</small>
+                </label>
+                <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;">
+                    ${uniqueCategories.map(cat => `
+                        <div style="display:flex; align-items:center; justify-content:space-between; background:#fff; padding:5px 8px; border-radius:6px; border:1px solid #e2e8f0;">
+                            <span style="font-size:12px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-right:6px;" title="${cat}">${cat}</span>
+                            <input type="number" step="0.1" min="0" max="100" name="categoryDiscounts[${cat}]" placeholder="база" style="width:62px; text-align:center; padding:2px 4px; border:1px solid #cbd5e1; border-radius:4px; font-size:12px;">
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+        } else {
+            catBlock.innerHTML = '';
+        }
+    }
+
 
     // 3. Находим select менеджеров
     const select = document.getElementById('new-client-manager-id');
@@ -1225,6 +1317,7 @@ function connectWebSocket() {
     });
 }
 
+
 async function openProductDetails(id) {
     const p = productsData.find(prod => prod.id == id);
     if (!p) return;
@@ -1232,9 +1325,18 @@ async function openProductDetails(id) {
 
     document.getElementById('modal-product-title').innerHTML = `ТОВАР: <span class="badge" style="background:var(--accent)">${p.name}</span>`;
 
+    const photoHtml = p.imageUrl
+        ? `<div style="text-align:center; margin-bottom: 12px; background: #fff; padding: 10px; border-radius: 10px; border: 1px solid #e2e8f0;">
+               <img src="${p.imageUrl}" alt="${p.name}" style="max-height: 160px; max-width: 100%; object-fit: contain; border-radius: 8px;">
+           </div>`
+        : `<div style="text-align:center; margin-bottom: 12px; background: #f8fafc; padding: 12px; border-radius: 10px; border: 1px dashed #cbd5e1; color: #94a3b8; font-size: 12px;">
+               Фото товара не загружено (нажмите «📷 Загрузить фото» ниже)
+           </div>`;
+
     const info = document.getElementById('product-info');
     info.innerHTML = `
         <div class="modal-info-container" style="margin-top:15px;">
+            ${photoHtml}
             <div class="modal-info-grid" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; background: #f8fafc; padding: 15px; border-radius: 10px; border: 1px solid #e2e8f0; margin-bottom: 10px;">
                 <div><small style="color: #64748b; font-weight: 700;">КАТЕГОРИЯ:</small><br><b>${p.category || '---'}</b></div>
                 <div><small style="color: #64748b; font-weight: 700;">ЦЕНА:</small><br><b class="price-up">${(p.price || 0).toLocaleString()} ֏</b></div>
@@ -1251,6 +1353,7 @@ async function openProductDetails(id) {
     `;
 
     document.getElementById('product-footer-actions').innerHTML = `
+        <button class="btn-primary" style="background:#0ea5e9" onclick="triggerUploadProductPhoto(${p.id})">📷 Загрузить фото</button>
         <button class="btn-primary" style="background:#f59e0b" onclick="doInventory()">⚖️ Инвентарь</button>
         <button class="btn-primary" onclick="enableProductEdit()">✏️ Изменить</button>
         <button class="btn-primary" style="background:#ef4444;" onclick="deleteProduct(${p.id})">🗑 Удалить</button>
@@ -1258,6 +1361,77 @@ async function openProductDetails(id) {
     `;
     openModal('modal-product-view');
 }
+
+function triggerUploadProductPhoto(productId) {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.onchange = async (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        const formData = new FormData();
+        formData.append('file', file);
+
+        const csrfToken = document.querySelector('meta[name="_csrf"]')?.content || document.querySelector('input[name="_csrf"]')?.value;
+        const headers = csrfToken ? { 'X-CSRF-TOKEN': csrfToken } : {};
+
+        showToast("⏳ Загрузка фото...", "info");
+        try {
+            const response = await fetch(`/api/admin/products/${productId}/photo`, {
+                method: 'POST',
+                headers: headers,
+                body: formData
+            });
+            if (response.ok) {
+                const resData = await response.json();
+                const idx = productsData.findIndex(prod => prod.id == productId);
+                if (idx !== -1) {
+                    productsData[idx].imageUrl = resData.imageUrl;
+                }
+                showToast("Фото товара успешно сохранено!", "success");
+                openProductDetails(productId);
+            }
+        } catch (err) {
+            console.error("Ошибка загрузки фото:", err);
+        }
+    };
+    input.click();
+}
+
+// async function openProductDetails(id) {
+//     const p = productsData.find(prod => prod.id == id);
+//     if (!p) return;
+//     window.currentProductId = id;
+//
+//     document.getElementById('modal-product-title').innerHTML = `ТОВАР: <span class="badge" style="background:var(--accent)">${p.name}</span>`;
+//
+//     const info = document.getElementById('product-info');
+//     info.innerHTML = `
+//         <div class="modal-info-container" style="margin-top:15px;">
+//             <div class="modal-info-grid" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; background: #f8fafc; padding: 15px; border-radius: 10px; border: 1px solid #e2e8f0; margin-bottom: 10px;">
+//                 <div><small style="color: #64748b; font-weight: 700;">КАТЕГОРИЯ:</small><br><b>${p.category || '---'}</b></div>
+//                 <div><small style="color: #64748b; font-weight: 700;">ЦЕНА:</small><br><b class="price-up">${(p.price || 0).toLocaleString()} ֏</b></div>
+//                 <div><small style="color: #64748b; font-weight: 700;">КОД ВЭД (ԱՏԳ):</small><br><b style="font-family: monospace;">${p.hsnCode || '---'}</b></div>
+//                 <div><small style="color: #64748b; font-weight: 700;">СРОК ГОДНОСТИ:</small><br><b>${p.expiryDate ? formatDate(p.expiryDate) : '---'}</b></div>
+//             </div>
+//             <div class="modal-info-grid" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; background: #fff; padding: 15px; border-radius: 10px; border: 1px solid #e2e8f0;">
+//                 <div><small style="color: #64748b; font-weight: 700;">ОСТАТОК:</small><br><span class="badge ${p.stockQuantity > 10 ? 'bg-light text-dark' : 'bg-danger text-white'}">${p.stockQuantity || 0} шт.</span></div>
+//                 <div><small style="color: #64748b; font-weight: 700;">ШТРИХ-КОД:</small><br><b style="font-family: monospace;">${p.barcode || '---'}</b></div>
+//                 <div><small style="color: #64748b; font-weight: 700;">УПАКОВКА:</small><br><b>${p.itemsPerBox || 1} шт.</b></div>
+//                 <div><small style="color: #64748b; font-weight: 700;">ЕД. ИЗМЕРЕНИЯ:</small><br><b class="text-primary">${p.unit || 'шт'}</b></div>
+//             </div>
+//         </div>
+//     `;
+//
+//     document.getElementById('product-footer-actions').innerHTML = `
+//         <button class="btn-primary" style="background:#f59e0b" onclick="doInventory()">⚖️ Инвентарь</button>
+//         <button class="btn-primary" onclick="enableProductEdit()">✏️ Изменить</button>
+//         <button class="btn-primary" style="background:#ef4444;" onclick="deleteProduct(${p.id})">🗑 Удалить</button>
+//         <button class="btn-primary" style="background:#64748b" onclick="closeModal('modal-product-view')">Закрыть</button>
+//     `;
+//     openModal('modal-product-view');
+// }
 
 function enableProductEdit() {
     const p = productsData.find(prod => prod.id == window.currentProductId);
@@ -2610,6 +2784,10 @@ function renderItemsTable(itemsMap, isEdit) {
     const shopPercent = isReturnOrWriteOff ? 0 : (percentInput ? parseFloat(percentInput.value) || 0 : 0);
     const appliedPromos = window.currentOrderPromos || {};
 
+    // Находим текущего клиента заказа, чтобы подтянуть скидки по категориям
+    const shopNameVal = (document.getElementById('new-op-shop')?.value || document.getElementById('edit-shop')?.value || document.querySelector('#order-info b')?.innerText || '').trim();
+    const activeClient = (clientsData || []).find(c => c.name && c.name.trim() === shopNameVal);
+
     let html = '';
     let totalSumForCalculation = 0;
 
@@ -2622,7 +2800,17 @@ function renderItemsTable(itemsMap, isEdit) {
             : p.price;
 
         const hasPromo = appliedPromos.hasOwnProperty(pId);
-        const currentItemPercent = hasPromo ? parseFloat(appliedPromos[pId]) : shopPercent;
+        let fallbackPercent = shopPercent;
+        if (!isReturnOrWriteOff && activeClient) {
+            const cat = (p.category || '').trim();
+            if (cat && activeClient.categoryDiscounts && activeClient.categoryDiscounts[cat] !== undefined && activeClient.categoryDiscounts[cat] !== null) {
+                fallbackPercent = parseFloat(activeClient.categoryDiscounts[cat]);
+            } else if (activeClient.defaultPercent !== undefined && activeClient.defaultPercent !== null) {
+                fallbackPercent = parseFloat(activeClient.defaultPercent);
+            }
+        }
+        const currentItemPercent = hasPromo ? parseFloat(appliedPromos[pId]) : fallbackPercent;
+
         const modifier = 1 - (currentItemPercent / 100);
 
         const priceWithPercent = roundHalfUp(currentPrice * modifier);
@@ -2797,7 +2985,7 @@ async function saveFullChanges(id) {
         if (!isNaN(val) && val > 0) {
             itemsToSave[pId] = val;
             const row = input.closest('tr');
-            const price = parseFloat(row.dataset.currentPrice) || 0;
+            const price = parseFloat(row.dataset.basePrice) || 0;
             totalSum += price * val;
         }
     });
@@ -3201,7 +3389,17 @@ async function saveClientChanges(id) {
         bankAccount: document.getElementById('edit-client-bank').value,
         managerId: document.getElementById('edit-client-manager').value,
         routeDay: document.getElementById('edit-client-route-day').value,
-        defaultPercent: parseFloat(document.getElementById('edit-client-percent')?.value) || 0
+        defaultPercent: parseFloat(document.getElementById('edit-client-percent')?.value) || 0,
+        categoryDiscounts: (() => {
+            const map = {};
+            document.querySelectorAll('.edit-cat-discount-input').forEach(inp => {
+                const raw = inp.value.trim();
+                if (raw !== '' && !isNaN(parseFloat(raw))) {
+                    map[inp.dataset.category] = parseFloat(raw);
+                }
+            });
+            return map;
+        })()
     };
 
     try {
@@ -3308,18 +3506,284 @@ function filterTable(inputId, tableBodyId) {
     }
 }
 
+function getSavedSelectedInvoices() {
+    try {
+        return JSON.parse(sessionStorage.getItem('sellion_selected_invoices') || '{}');
+    } catch (e) {
+        return {};
+    }
+}
+
+function setSavedSelectedInvoices(map) {
+    sessionStorage.setItem('sellion_selected_invoices', JSON.stringify(map));
+}
+
+function clearSelectedInvoices() {
+    sessionStorage.removeItem('sellion_selected_invoices');
+    document.querySelectorAll('.invoice-row-check').forEach(cb => cb.checked = false);
+    const masterCb = document.getElementById('select-all-invoices');
+    if (masterCb) masterCb.checked = false;
+    updateInvoiceSelectionSummary(false);
+}
+
+function toggleAllInvoicesOnPage(masterCb) {
+    const saved = getSavedSelectedInvoices();
+    document.querySelectorAll('.invoice-row-check').forEach(cb => {
+        const row = cb.closest('tr');
+        if (row && row.style.display !== 'none') {
+            cb.checked = masterCb.checked;
+            const id = String(row.dataset.id);
+            if (masterCb.checked) {
+                const total = parseFloat(row.dataset.total) || 0;
+                const paid = parseFloat(row.dataset.paid) || 0;
+                saved[id] = {
+                    id: id,
+                    shop: (row.dataset.shop || '').trim(),
+                    invNum: row.dataset.invNum || `#${id}`,
+                    taxNum: row.dataset.taxNum || '',
+                    paid: paid,
+                    unpaid: Math.max(0, roundHalfUp(total - paid))
+                };
+            } else {
+                delete saved[id];
+            }
+        }
+    });
+    setSavedSelectedInvoices(saved);
+    updateInvoiceSelectionSummary(false);
+}
+
+function updateInvoiceSelectionSummary(syncFromDom = true) {
+    const saved = getSavedSelectedInvoices();
+    const allChecks = Array.from(document.querySelectorAll('.invoice-row-check'));
+
+    if (syncFromDom) {
+        allChecks.forEach(cb => {
+            const row = cb.closest('tr');
+            if (!row) return;
+            const id = String(row.dataset.id);
+            if (cb.checked) {
+                const total = parseFloat(row.dataset.total) || 0;
+                const paid = parseFloat(row.dataset.paid) || 0;
+                saved[id] = {
+                    id: id,
+                    shop: (row.dataset.shop || '').trim(),
+                    invNum: row.dataset.invNum || `#${id}`,
+                    taxNum: row.dataset.taxNum || '',
+                    paid: paid,
+                    unpaid: Math.max(0, roundHalfUp(total - paid))
+                };
+            } else {
+                delete saved[id];
+            }
+        });
+        setSavedSelectedInvoices(saved);
+    }
+
+    const selectedItems = Object.values(saved);
+    let paidSum = 0;
+    let unpaidSum = 0;
+    selectedItems.forEach(item => {
+        paidSum += (parseFloat(item.paid) || 0);
+        unpaidSum += (parseFloat(item.unpaid) || 0);
+    });
+    const count = selectedItems.length;
+
+    const paidEl = document.getElementById('selected-inv-paid-sum');
+    const unpaidEl = document.getElementById('selected-inv-unpaid-sum');
+    const batchBtn = document.getElementById('btn-pay-selected-invoices');
+    const clearBtn = document.getElementById('btn-clear-selected-invoices');
+    const countEl = document.getElementById('selected-inv-count');
+
+    if (paidEl) paidEl.innerText = formatSmartJS(paidSum) + ' ֏';
+    if (unpaidEl) unpaidEl.innerText = formatSmartJS(unpaidSum) + ' ֏';
+    if (countEl) countEl.innerText = count;
+    if (batchBtn) batchBtn.style.display = count > 0 ? 'inline-block' : 'none';
+    if (clearBtn) clearBtn.style.display = count > 0 ? 'inline-block' : 'none';
+
+    const masterCb = document.getElementById('select-all-invoices');
+    if (masterCb && allChecks.length > 0) {
+        masterCb.checked = allChecks.every(cb => cb.checked);
+    }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    const saved = getSavedSelectedInvoices();
+    document.querySelectorAll('.invoice-row-check').forEach(cb => {
+        const row = cb.closest('tr');
+        if (row && saved[String(row.dataset.id)]) {
+            cb.checked = true;
+        }
+    });
+    updateInvoiceSelectionSummary(false);
+});
+
+
+function enableTaxNumberEdit(invoiceId) {
+    const viewEl = document.getElementById(`tax-view-${invoiceId}`);
+    const editEl = document.getElementById(`tax-edit-${invoiceId}`);
+    const inputEl = document.getElementById(`tax-input-${invoiceId}`);
+    if (viewEl) viewEl.style.display = 'none';
+    if (editEl) editEl.style.display = 'flex';
+    if (inputEl) {
+        inputEl.focus();
+        inputEl.select();
+    }
+}
+
+async function saveTaxInvoiceNumber(invoiceId) {
+    const inputEl = document.getElementById(`tax-input-${invoiceId}`);
+    if (!inputEl) return;
+    const taxNum = inputEl.value.trim();
+
+    try {
+        const response = await fetch(`/api/payments/invoice/${invoiceId}/tax-number`, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({taxInvoiceNumber: taxNum})
+        });
+
+        if (response.ok) {
+            const row = document.querySelector(`#invoices-table-body tr[data-id="${invoiceId}"]`);
+            if (row) row.dataset.taxNum = taxNum;
+
+            const viewEl = document.getElementById(`tax-view-${invoiceId}`);
+            const editEl = document.getElementById(`tax-edit-${invoiceId}`);
+            const textEl = document.getElementById(`tax-text-${invoiceId}`);
+
+            if (taxNum !== '') {
+                if (textEl) textEl.innerText = taxNum;
+                if (editEl) editEl.style.display = 'none';
+                if (viewEl) viewEl.style.display = 'flex';
+            } else {
+                if (viewEl) viewEl.style.display = 'none';
+                if (editEl) editEl.style.display = 'flex';
+            }
+            showToast("Номер фактуры сохранен", "success");
+        }
+    } catch (e) {
+        console.error("Ошибка сохранения номера фактуры:", e);
+    }
+}
+
 function openPaymentModal(invoiceId) {
-    const invoiceRow = document.querySelector(`tr[onclick*="openPaymentModal(${invoiceId})"]`) ||
-        document.querySelector(`tr:has(button[onclick*="openPaymentModal(${invoiceId})"])`);
-
+    const row = document.querySelector(`#invoices-table-body tr[data-id="${invoiceId}"]`);
     document.getElementById('pay-invoice-id').value = invoiceId;
+    document.getElementById('pay-batch-ids').value = '';
 
-    // Пытаемся найти номер счета в таблице для отображения в модалке
-    const invNum = invoiceRow ? invoiceRow.cells[0].innerText : `#${invoiceId}`;
-    document.getElementById('pay-invoice-display').innerText = "СЧЕТ " + invNum;
+    const shopName = row ? (row.dataset.shop || '') : '';
+    const invNum = row ? (row.dataset.invNum || `#${invoiceId}`) : `#${invoiceId}`;
+    const taxNum = row ? (row.dataset.taxNum || '') : '';
+    const total = row ? (parseFloat(row.dataset.total) || 0) : 0;
+    const paid = row ? (parseFloat(row.dataset.paid) || 0) : 0;
+    const remaining = Math.max(0, roundHalfUp(total - paid));
+
+    const clientObj = (clientsData || []).find(c => c.name && c.name.trim() === shopName.trim());
+    const clientTotalDebt = clientObj ? (parseFloat(clientObj.debt) || 0) : remaining;
+
+    const titleText = taxNum
+        ? `Фактура: ${taxNum} <small style="color:#64748b; font-weight:600;">(${invNum})</small>`
+        : `Счет: ${invNum} <small style="color:#ef4444; font-weight:600;">(без № фактуры)</small>`;
+
+    document.getElementById('pay-invoice-display').innerHTML = `${titleText}<br><small style="color:#475569;">Магазин: ${shopName}</small>`;
+    document.getElementById('pay-client-total-debt').innerText = formatSmartJS(clientTotalDebt) + ' ֏';
+    document.getElementById('pay-selected-invoice-debt').innerText = formatSmartJS(remaining) + ' ֏';
+
+    const suggestedPay = (clientTotalDebt > 0 && clientTotalDebt < remaining) ? clientTotalDebt : remaining;
+    document.getElementById('pay-amount').value = suggestedPay > 0 ? suggestedPay : '';
 
     openModal('modal-payment');
 }
+
+function openBatchPaymentModal() {
+    const selectedItems = Object.values(getSavedSelectedInvoices());
+
+    if (selectedItems.length === 0) {
+        return showToast("Выберите хотя бы один счет", "info");
+    }
+
+    const ids = selectedItems.map(item => item.id);
+    const shops = [...new Set(selectedItems.map(item => item.shop))];
+    const docLabels = selectedItems.map(item => item.taxNum ? `${item.taxNum} (${item.invNum})` : item.invNum);
+
+    let totalSelectedUnpaid = 0;
+    selectedItems.forEach(item => {
+        totalSelectedUnpaid += (parseFloat(item.unpaid) || 0);
+    });
+    totalSelectedUnpaid = roundHalfUp(totalSelectedUnpaid);
+
+
+    let clientTotalDebt = totalSelectedUnpaid;
+    if (shops.length === 1) {
+        const clientObj = (clientsData || []).find(c => c.name && c.name.trim() === shops[0]);
+        if (clientObj) clientTotalDebt = parseFloat(clientObj.debt) || 0;
+    } else {
+        clientTotalDebt = shops.reduce((acc, sName) => {
+            const cObj = (clientsData || []).find(c => c.name && c.name.trim() === sName);
+            return acc + (cObj ? (parseFloat(cObj.debt) || 0) : 0);
+        }, 0);
+    }
+
+    document.getElementById('pay-invoice-id').value = '';
+    document.getElementById('pay-batch-ids').value = JSON.stringify(ids);
+
+    document.getElementById('pay-invoice-display').innerHTML =
+        `Выбрано счетов: ${ids.length} шт.<br><small style="color:#475569; font-weight:600;">${docLabels.join(', ')}</small>`;
+    document.getElementById('pay-client-total-debt').innerText = formatSmartJS(clientTotalDebt) + ' ֏';
+    document.getElementById('pay-selected-invoice-debt').innerText = formatSmartJS(totalSelectedUnpaid) + ' ֏';
+
+    const suggestedPay = (clientTotalDebt > 0 && clientTotalDebt < totalSelectedUnpaid) ? clientTotalDebt : totalSelectedUnpaid;
+    document.getElementById('pay-amount').value = suggestedPay > 0 ? suggestedPay : '';
+
+    openModal('modal-payment');
+}
+
+function openReturnOffsetModal(invoiceId) {
+    const row = document.querySelector(`#invoices-table-body tr[data-id="${invoiceId}"]`);
+    document.getElementById('offset-invoice-id').value = invoiceId;
+
+    const shopName = row ? (row.dataset.shop || '') : '';
+    const invNum = row ? (row.dataset.invNum || `#${invoiceId}`) : `#${invoiceId}`;
+    const taxNum = row ? (row.dataset.taxNum || '') : '';
+    const total = row ? (parseFloat(row.dataset.total) || 0) : 0;
+    const paid = row ? (parseFloat(row.dataset.paid) || 0) : 0;
+    const remaining = Math.max(0, roundHalfUp(total - paid));
+
+    const titleText = taxNum
+        ? `Фактура: ${taxNum} <small style="color:#64748b; font-weight:600;">(${invNum})</small>`
+        : `Счет: ${invNum}`;
+
+    document.getElementById('offset-invoice-display').innerHTML = `${titleText}<br><small style="color:#475569;">Магазин: ${shopName}</small>`;
+    document.getElementById('offset-invoice-remaining').innerText = formatSmartJS(remaining) + ' ֏';
+    document.getElementById('offset-amount').value = '';
+    document.getElementById('offset-comment').value = '';
+
+    openModal('modal-return-offset');
+}
+
+async function submitReturnOffset() {
+    const invoiceId = document.getElementById('offset-invoice-id').value;
+    const amount = parseFloat(document.getElementById('offset-amount').value);
+    const comment = document.getElementById('offset-comment').value.trim();
+
+    if (isNaN(amount) || amount <= 0) {
+        return showToast("Введите корректную сумму возврата!", "error");
+    }
+
+    const response = await fetch(`/api/payments/invoice/${invoiceId}/offset-return`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({amount, comment})
+    });
+
+    if (response.ok) {
+        sessionStorage.removeItem('sellion_selected_invoices');
+        showToast("Возврат успешно зачтен в счет!", "success");
+        location.reload();
+    }
+}
+
+
 
 function convertDateToISO(dateVal) {
     if (!dateVal || dateVal === '---') return "";
@@ -5167,7 +5631,7 @@ async function deleteProduct(id) {
                 await fetch(`/api/products/${id}`, { method: 'DELETE' });
                 showToast("Товар удален", "success");
                 closeCustomModal();
-                location.reload();t
+                location.reload();
             } catch (e) { console.warn("Удаление прервано"); }
         }
     );
@@ -5202,8 +5666,11 @@ function sendSelectedCorrections() {
     showConfirmModal(
         "Подтверждение отправки",
         `Отправить реестр (${selectedIds.length} шт.) на почту ${email}?`,
+        "info",
         () => executeSendingCorrections(selectedIds, email)
     );
+
+
 }
 
 async function checkPromosBeforeSave(items) {

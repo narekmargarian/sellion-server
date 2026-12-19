@@ -71,10 +71,12 @@ public class StockService {
 
             // Если заказ был в статусе RESERVED, значит остаток уже был уменьшен
             // методом reserveItemsFromStock. В этом случае ПОВТОРНО списывать не нужно.
-            if (order.getStatus() == OrderStatus.RESERVED) {
-                log.info("Товар {} уже был зарезервирован для заказа {}, пропускаем списание остатка.", p.getName(), order.getId());
+            // Если заказ был в статусе RESERVED И в журнале реально есть проводка RESERVE для этого заказа — не списываем повторно.
+            if (order.getStatus() == OrderStatus.RESERVED && order.getId() != null
+                    && movementRepository.existsByProductNameAndTypeAndReasonContaining(p.getName(), "RESERVE", "#" + order.getId())) {
                 continue;
             }
+
 
             // 2. Проверка остатка
             int currentStock = (p.getStockQuantity() != null) ? p.getStockQuantity() : 0;
@@ -111,16 +113,18 @@ public class StockService {
             if (p == null) throw new RuntimeException("Товар не найден: " + entry.getKey());
 
             int qty = entry.getValue();
+            int currentStock = (p.getStockQuantity() != null) ? p.getStockQuantity() : 0;
 
             // Проверяем наличие, используя правильное имя метода getStockQuantity()
-            if (p.getStockQuantity() < qty) {
+            if (currentStock < qty) {
                 throw new org.springframework.web.server.ResponseStatusException(
                         org.springframework.http.HttpStatus.BAD_REQUEST,
-                        "Պահեստում բավարար քանակ չկա: Առկա է` " + p.getStockQuantity()
+                        "Պահեստում բավարար քանակ չկա: Առկա է` " + currentStock
                 );
             }
 
-            p.setStockQuantity(p.getStockQuantity() - qty);
+            p.setStockQuantity(currentStock - qty);
+
             productRepository.save(p);
             logMovement(p.getName(), -qty, "RESERVE", reason);
         }
@@ -167,16 +171,22 @@ public class StockService {
      */
     @Transactional(rollbackFor = Exception.class)
     public void processCorrectionStock(Map<Long, Integer> items, String reference) {
-        if (items == null) return;
+        if (items == null || items.isEmpty()) return;
+        List<Product> products = productRepository.findAllByIdWithLock(items.keySet());
+        Map<Long, Product> productMap = products.stream()
+                .collect(Collectors.toMap(Product::getId, Function.identity()));
+
         items.forEach((productId, qty) -> {
-            productRepository.findById(productId).ifPresent(p -> {
+            Product p = productMap.get(productId);
+            if (p != null) {
                 int currentStock = (p.getStockQuantity() != null) ? p.getStockQuantity() : 0;
                 p.setStockQuantity(currentStock + qty);
                 productRepository.save(p);
                 logMovement(p.getName(), qty, "CORRECTION", "Корректировка по акту: " + reference, "ADMIN");
-            });
+            }
         });
     }
+
 
     /**
      * Логирование движений (сохранено полностью).

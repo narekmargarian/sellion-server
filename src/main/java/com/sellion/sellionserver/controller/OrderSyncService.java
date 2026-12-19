@@ -48,16 +48,13 @@ public class OrderSyncService {
         order.setId(null);
         order.setStatus(OrderStatus.RESERVED);
 
-        // --- КЛЮЧЕВОЕ ИСПРАВЛЕНИЕ: ЛОГИКА ОПРЕДЕЛЕНИЯ СКИДКИ МАГАЗИНА ИЗ ТВОЕЙ БД ---
-        // Пытаемся получить процент из пришедшего заказа
+        // --- КЛЮЧЕВОЕ ИСПРАВЛЕНИЕ: ПОИСК КЛИЕНТА ДЛЯ СКИДОК ПО КАТЕГОРИЯМ И БАЗОВОГО ПРОЦЕНТА ---
+        Client client = clientRepository.findByNameAndManagerId(order.getShopName(), order.getManagerId())
+                .or(() -> clientRepository.findFirstByNameAndIsDeletedFalse(order.getShopName()))
+                .orElseThrow(() -> new RuntimeException("Клиент '" + order.getShopName() + "' не найден в базе данных. Проверьте наличие клиента в офисной программе."));
+
         BigDecimal shopPercent = Optional.ofNullable(order.getDiscountPercent()).orElse(BigDecimal.ZERO);
-
-        // Если из приложения пришел 0 (или пусто), берем актуальный процент из твоей базы данных по имени магазина
         if (shopPercent.compareTo(BigDecimal.ZERO) == 0) {
-            // Ищем строго по имени магазина и коду менеджера
-            Client client = clientRepository.findByNameAndManagerId(order.getShopName(), order.getManagerId())
-                    .orElseThrow(() -> new RuntimeException("Клиент '" + order.getShopName() + "' для менеджера ID " + order.getManagerId() + " не найден в базе данных. Проверьте привязку менеджера в офисной программе."));
-
             shopPercent = Optional.ofNullable(client.getDefaultPercent()).orElse(BigDecimal.ZERO);
             order.setDiscountPercent(shopPercent);
         }
@@ -79,14 +76,14 @@ public class OrderSyncService {
 
             BigDecimal qty = BigDecimal.valueOf(qtyInt);
 
-            // --- ЛОГИКА ПРИОРИТЕТА АКЦИИ ---
+            // --- ЛОГИКА ПРИОРИТЕТА: АКЦИЯ -> СКИДКА ПО КАТЕГОРИИ ТОВАРА -> БАЗОВАЯ СКИДКА МАГАЗИНА ---
             BigDecimal currentItemPercent;
-            // Акция из Android всегда имеет приоритет. Если её нет — используем shopPercent из БД.
             if (order.getAppliedPromoItems() != null && order.getAppliedPromoItems().containsKey(productId)) {
                 currentItemPercent = order.getAppliedPromoItems().get(productId);
             } else {
-                currentItemPercent = shopPercent;
+                currentItemPercent = client.getDiscountForCategory(p.getCategory());
             }
+
 
             // Модификатор цены
             BigDecimal itemModifier = BigDecimal.ONE.subtract(

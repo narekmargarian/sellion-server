@@ -114,7 +114,11 @@ public class AdminManagementController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
         }
 
-        // 7. РАСЧЕТ СУММ С УЧЕТОМ ПРИОРИТЕТА АКЦИЙ
+        // 7. РАСЧЕТ СУММ С УЧЕТОМ ПРИОРИТЕТА АКЦИЙ И КАТЕГОРИЙ
+        Client client = clientRepository.findByNameAndManagerId(order.getShopName(), order.getManagerId())
+                .or(() -> clientRepository.findFirstByNameAndIsDeletedFalse(order.getShopName()))
+                .orElse(null);
+
         BigDecimal totalAmount = BigDecimal.ZERO;
         BigDecimal totalCost = BigDecimal.ZERO;
         BigDecimal currentShopPercent = Optional.ofNullable(order.getDiscountPercent()).orElse(BigDecimal.ZERO);
@@ -131,7 +135,15 @@ public class AdminManagementController {
             BigDecimal qty = BigDecimal.valueOf(entry.getValue());
             BigDecimal basePrice = Optional.ofNullable(p.getPrice()).orElse(BigDecimal.ZERO);
 
-            BigDecimal itemPercent = promoItemsMap.containsKey(pId) ? promoItemsMap.get(pId) : currentShopPercent;
+            BigDecimal itemPercent;
+            if (promoItemsMap.containsKey(pId)) {
+                itemPercent = promoItemsMap.get(pId);
+            } else if (client != null) {
+                itemPercent = client.getDiscountForCategory(p.getCategory());
+            } else {
+                itemPercent = currentShopPercent;
+            }
+
 
             BigDecimal modifier = BigDecimal.ONE.subtract(
                     itemPercent.divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP)
@@ -391,11 +403,21 @@ public class AdminManagementController {
             client.setDebt(new BigDecimal(payload.get("debt").toString()));
         }
 
-        // --- НОВОЕ: СОХРАНЕНИЕ ПРОЦЕНТА МАГАЗИНА ---
         if (payload.containsKey("defaultPercent")) {
             Object percentVal = payload.get("defaultPercent");
-            BigDecimal percent = (percentVal != null) ? new BigDecimal(percentVal.toString()) : BigDecimal.ZERO;
+            BigDecimal percent = (percentVal != null && !percentVal.toString().isBlank())
+                    ? new BigDecimal(percentVal.toString()) : BigDecimal.ZERO;
             client.setDefaultPercent(percent);
+        }
+
+        if (payload.get("categoryDiscounts") instanceof Map<?, ?> rawCatDiscounts) {
+            Map<String, BigDecimal> newCatMap = new HashMap<>();
+            rawCatDiscounts.forEach((k, v) -> {
+                if (k != null && v != null && !v.toString().trim().isEmpty()) {
+                    newCatMap.put(k.toString().trim(), new BigDecimal(v.toString().trim()));
+                }
+            });
+            client.setCategoryDiscounts(newCatMap);
         }
         // ------------------------------------------
 
@@ -424,20 +446,21 @@ public class AdminManagementController {
                 return ResponseEntity.badRequest().body(Map.of("error", "Заказ не может быть пустым"));
             }
 
+            Client client = null;
+            if (order.getShopName() != null) {
+                client = clientRepository.findByNameAndManagerId(order.getShopName(), order.getManagerId())
+                        .or(() -> clientRepository.findFirstByNameAndIsDeletedFalse(order.getShopName()))
+                        .orElse(null);
+            }
+
             // --- УЛУЧШЕННАЯ ЛОГИКА ОПРЕДЕЛЕНИЯ СКИДКИ ---
-            if (order.getDiscountPercent() == null || order.getDiscountPercent().compareTo(BigDecimal.ZERO) == 0) {
-                if (order.getShopName() != null && order.getManagerId() != null) {
-                    clientRepository.findByNameAndManagerId(order.getShopName(), order.getManagerId())
-                            .ifPresent(client -> {
-                                // Защита от NullPointerException, если у клиента не заполнена скидка по умолчанию
-                                order.setDiscountPercent(client.getDefaultPercent() != null ? client.getDefaultPercent() : BigDecimal.ZERO);
-                            });
-                }
+            if ((order.getDiscountPercent() == null || order.getDiscountPercent().compareTo(BigDecimal.ZERO) == 0) && client != null) {
+                order.setDiscountPercent(client.getDefaultPercent() != null ? client.getDefaultPercent() : BigDecimal.ZERO);
             }
 
             BigDecimal shopDefaultPercent = Optional.ofNullable(order.getDiscountPercent()).orElse(BigDecimal.ZERO);
 
-            // 3. Расчет сумм с учетом ПРИОРИТЕТА АКЦИЙ
+            // 3. Расчет сумм с учетом ПРИОРИТЕТА АКЦИЙ И КАТЕГОРИЙ
             BigDecimal totalAmount = BigDecimal.ZERO;
             BigDecimal totalCost = BigDecimal.ZERO;
             int promoItemsCount = 0;
@@ -458,9 +481,12 @@ public class AdminManagementController {
                 if (order.getAppliedPromoItems() != null && order.getAppliedPromoItems().containsKey(productId)) {
                     currentItemPercent = order.getAppliedPromoItems().get(productId);
                     promoItemsCount++;
+                } else if (client != null) {
+                    currentItemPercent = client.getDiscountForCategory(p.getCategory());
                 } else {
                     currentItemPercent = shopDefaultPercent;
                 }
+
 
                 BigDecimal itemModifier = BigDecimal.ONE.subtract(
                         currentItemPercent.divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP)
@@ -892,4 +918,54 @@ public class AdminManagementController {
         return "redirect:/admin/orders";
     }
 
+    // ЗАГРУЗКА ФОТО ТОВАРА
+    @PostMapping("/products/{id}/photo")
+    @Transactional(rollbackFor = Exception.class)
+    public ResponseEntity<?> uploadProductPhoto(
+            @PathVariable Long id,
+            @RequestParam("file") org.springframework.web.multipart.MultipartFile file,
+            @org.springframework.beans.factory.annotation.Value("${app.upload.dir:/opt/sellion/uploads/products}") String uploadDir) {
+        try {
+            if (file == null || file.isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Файл не выбран"));
+            }
+
+            Product p = productRepository.findById(id)
+                    .orElseThrow(() -> new RuntimeException("Товар не найден: " + id));
+
+            java.nio.file.Path dirPath = java.nio.file.Paths.get(uploadDir);
+            java.nio.file.Files.createDirectories(dirPath);
+
+            // Удаляем старое фото с диска, если оно было
+            if (p.getImageUrl() != null && p.getImageUrl().startsWith("/uploads/products/")) {
+                String oldFileName = p.getImageUrl().replace("/uploads/products/", "");
+                java.nio.file.Files.deleteIfExists(dirPath.resolve(oldFileName));
+            }
+
+            String originalName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "photo.jpg";
+            String ext = originalName.contains(".") ? originalName.substring(originalName.lastIndexOf(".")) : ".jpg";
+            String newFileName = "prod_" + id + "_" + System.currentTimeMillis() + ext.toLowerCase();
+
+            java.nio.file.Path targetFile = dirPath.resolve(newFileName);
+            java.nio.file.Files.copy(file.getInputStream(), targetFile, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+
+            String publicUrl = "/uploads/products/" + newFileName;
+            p.setImageUrl(publicUrl);
+            productRepository.save(p);
+
+            recordAudit(id, "PRODUCT", "ЗАГРУЗКА ФОТО", "Обновлено фото товара: " + p.getName());
+
+            return ResponseEntity.ok(Map.of(
+                    "message", "Фото товара успешно загружено",
+                    "imageUrl", publicUrl
+            ));
+        } catch (Exception e) {
+            log.error("Ошибка загрузки фото товара {}: {}", id, e.getMessage());
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Map.of("error", "Ошибка загрузки фото: " + e.getMessage()));
+        }
+    }
+
 }
+
+

@@ -56,8 +56,9 @@ public class SecurityConfig {
 
                 .authorizeHttpRequests(auth -> auth
                         // 1. ПУБЛИЧНЫЕ РЕСУРСЫ
-                        .requestMatchers("/", "/login", "/css/**", "/js/**", "/img/**", "/ws-sellion/**", "/favicon.ico").permitAll()
+                        .requestMatchers("/", "/login", "/css/**", "/js/**", "/img/**", "/uploads/**", "/ws-sellion/**", "/favicon.ico").permitAll()
                         .requestMatchers("/api/public/**").permitAll()
+
 
                         // 2. АДМИНИСТРИРОВАНИЕ (ТОЛЬКО АДМИН)
                         // Вкладки Персонал, Менеджеры и Настройки защищены здесь

@@ -10,6 +10,13 @@ import java.util.List;
 
 public interface TransactionRepository extends JpaRepository<Transaction, Long> {
     List<Transaction> findAllByClientIdOrderByTimestampAsc(Long clientId);
+    List<Transaction> findByTypeAndCommentContainingOrderByTimestampAsc(String type, String commentPart);
+
+
+
+
+
+
 
     /**
      * ИСПРАВЛЕНО: Эффективный поиск транзакций клиента за период напрямую через СУБД.

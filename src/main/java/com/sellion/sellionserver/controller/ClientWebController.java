@@ -33,8 +33,14 @@ public class ClientWebController {
         BigDecimal initialDebt = client.getDebt().setScale(2, RoundingMode.HALF_UP);
         client.setDebt(initialDebt);
 
+        // Очищаем незаполненные категории (где оставили пусто — действует базовая скидка)
+        if (client.getCategoryDiscounts() != null) {
+            client.getCategoryDiscounts().entrySet().removeIf(e -> e.getValue() == null);
+        }
+
         // 1. Сохраняем клиента в базу, чтобы получить его сгенерированный ID
         Client savedClient = clientRepository.save(client);
+
 
         // 2. ИСПРАВЛЕНИЕ: Если у клиента есть стартовый долг, фиксируем его в аудите транзакций
         if (initialDebt.compareTo(BigDecimal.ZERO) > 0) {

@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.NoHandlerFoundException;
 
-import java.nio.file.AccessDeniedException;
+import org.springframework.security.access.AccessDeniedException;
 import java.util.stream.Collectors;
 
 @ControllerAdvice
@@ -90,14 +90,18 @@ public class GlobalExceptionHandler {
         // Логируем, чтобы видеть в консоли, что происходит
         log.warn("Runtime exception caught: {}", ex.getMessage());
 
-        // Если это AJAX-запрос (от нашего JS)
-        if (request.getHeader("Accept").contains("application/json") || isApiRequest(request)) {
+        String acceptHeader = request.getHeader("Accept");
+        // Если это AJAX-запрос (от нашего JS) или API
+        if ((acceptHeader != null && acceptHeader.contains("application/json")) || isApiRequest(request)) {
             // Мы возвращаем статус 400 (Bad Request), а не 500!
             // Это важно, чтобы Spring не считал это "крахом системы"
             return ResponseEntity.badRequest().body(ApiResponse.error(ex.getMessage()));
         }
 
+        model.addAttribute("errorTitle", "Ошибка выполнения");
         model.addAttribute("errorMessage", ex.getMessage());
+        model.addAttribute("errorCode", "400");
         return "error";
     }
+
 }

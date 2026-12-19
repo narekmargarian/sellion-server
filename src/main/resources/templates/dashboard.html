@@ -388,8 +388,7 @@
 
         <div id="tab-invoices" class="tab-pane">
 
-            <!-- ИСПРАВЛЕНО: Добавлена третья карточка для долга выбранного периода -->
-            <div class="summary-card" style="background: #f0fdf4; border-color: #bbf7d0; display: flex; gap: 20px;">
+            <div class="summary-card" style="background: #f0fdf4; border-color: #bbf7d0; display: flex; flex-wrap: wrap; gap: 20px; align-items: center;">
                 <div class="summary-item">
                     <small>Общий долг системы:</small><br>
                     <span class="price-down"
@@ -404,24 +403,49 @@
                           th:text="${(val == 0) ? '0 ֏' : ((val % 1 == 0) ? #numbers.formatInteger(val, 1, 'WHITESPACE') : #numbers.formatDecimal(val, 1, 'WHITESPACE', 2, 'POINT').replaceAll('0$', '')) + ' ֏'}">
                     </span>
                 </div>
-                <!-- НОВАЯ КАРТОЧКА: Долг выбранного периода -->
-                <div class="summary-item" style="border-left: 1px solid #bbf7d0; padding-left: 20px;">
-                    <small>Долг выбранного периода:</small><br>
+                <div class="summary-item" style="border-left: 1px solid #bbf7d0; padding-left: 16px;">
+                    <small>Счета периода (не опл.):</small><br>
+                    <span style="color: #0f172a; font-weight: 800;"
+                          th:with="val=${periodGrossDebt != null ? periodGrossDebt.doubleValue() : 0}"
+                          th:text="${(val == 0) ? '0 ֏' : ((val % 1 == 0) ? #numbers.formatInteger(val, 1, 'WHITESPACE') : #numbers.formatDecimal(val, 1, 'WHITESPACE', 2, 'POINT').replaceAll('0$', '')) + ' ֏'}">
+                    </span>
+                </div>
+                <div class="summary-item" style="border-left: 1px solid #bbf7d0; padding-left: 16px;">
+                    <small>Возвраты периода:</small><br>
+                    <span style="color: #d97706; font-weight: 800;"
+                          th:with="val=${periodReturnsSum != null ? periodReturnsSum.doubleValue() : 0}"
+                          th:text="${(val == 0) ? '0 ֏' : ((val % 1 == 0) ? #numbers.formatInteger(val, 1, 'WHITESPACE') : #numbers.formatDecimal(val, 1, 'WHITESPACE', 2, 'POINT').replaceAll('0$', '')) + ' ֏'}">
+                    </span>
+                </div>
+                <div class="summary-item" style="border-left: 1px solid #bbf7d0; padding-left: 16px;">
+                    <small>Чистый долг периода:</small><br>
                     <span class="price-down" style="color: #b91c1c; font-weight: 800;"
                           th:with="val=${periodInvoiceDebt != null ? periodInvoiceDebt.doubleValue() : 0}"
                           th:text="${(val == 0) ? '0 ֏' : ((val % 1 == 0) ? #numbers.formatInteger(val, 1, 'WHITESPACE') : #numbers.formatDecimal(val, 1, 'WHITESPACE', 2, 'POINT').replaceAll('0$', '')) + ' ֏'}">
                     </span>
                 </div>
+
+                <!-- БЛОК СУММЫ ВЫБРАННЫХ ЧЕКБОКСАМИ СЧЕТОВ -->
+                <div style="margin-left: auto; display: flex; gap: 15px; align-items: center; background: #fff; padding: 8px 14px; border-radius: 10px; border: 1px solid #cbd5e1;">
+                    <div>
+                        <small style="color: #64748b; font-weight: 700;">Выбрано оплачено:</small><br>
+                        <b id="selected-inv-paid-sum" style="color: #10b981; font-size: 14px;">0 ֏</b>
+                    </div>
+                    <div style="border-left: 1px solid #e2e8f0; padding-left: 12px;">
+                        <small style="color: #64748b; font-weight: 700;">Выбрано не оплачено:</small><br>
+                        <b id="selected-inv-unpaid-sum" style="color: #ef4444; font-size: 14px;">0 ֏</b>
+                    </div>
+                    <button id="btn-pay-selected-invoices" class="btn-primary" onclick="openBatchPaymentModal()"
+                            style="display: none; background: #10b981; padding: 7px 14px; font-size: 12px; font-weight: 700;">
+                        💳 Оплатить выбранные (<span id="selected-inv-count">0</span>)
+                    </button>
+                </div>
             </div>
 
             <div class="filter-bar">
-                <input type="text" id="search-invoices" class="form-control" style="width: 150px;"
-                       placeholder="Поиск..." th:value="${invoiceSearch}"
+                <input type="text" id="search-invoices" class="form-control" style="width: 180px;"
+                       placeholder="Поиск (магазин, № фактуры, INV)..." th:value="${invoiceSearch}"
                        onkeydown="if(event.key === 'Enter') applyInvoiceFilters()">
-                <!--                <select id="filter-invoice-manager" class="form-select" style="width: 150px;" onchange="applyInvoiceFilters()">-->
-                <!--                    <option value="">Все менеджеры</option>-->
-                <!--                    <option th:each="m : ${managers}" th:value="${m}" th:text="${m}" th:selected="${m == selectedInvManager}"></option>-->
-                <!--                </select>-->
 
                 <select id="filter-invoice-status" class="form-select" style="width: 150px;" onchange="applyInvoiceFilters()">
                     <option value="">Все статусы</option>
@@ -434,19 +458,29 @@
                     <input type="date" id="inv-date-start" class="form-control" style="width: 135px;" th:value="${invoiceStart}">
                     <input type="date" id="inv-date-end" class="form-control" style="width: 135px;" th:value="${invoiceEnd}">
                     <button class="btn-primary" onclick="applyInvoiceFilters()">⟳ Филтр</button>
+                    <button id="btn-clear-selected-invoices" type="button" onclick="clearSelectedInvoices()"
+                            style="display: none; background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; border-radius: 8px; padding: 6px 10px; font-size: 12px; font-weight: 700; cursor: pointer;">
+                        ✕ Сбросить
+                    </button>
                 </div>
+
 
                 <button class="btn-primary" onclick="downloadDebtListExcel()" style="background: #1e293b;">
                     ⎙ Лист долгов
                 </button>
             </div>
 
+
             <div class="table-container">
                 <table class="table">
                     <thead>
                     <tr>
-                        <th>Дата</th> <!-- ИСПРАВЛЕНО: Столбик перемещен на первое место -->
-                        <th>№ Счета</th>
+                        <th style="width: 36px; text-align: center;">
+                            <input type="checkbox" id="select-all-invoices" onchange="toggleAllInvoicesOnPage(this)"
+                                   title="Выбрать все / Снять выделение на странице" style="width: 16px; height: 16px; cursor: pointer;">
+                        </th>
+                        <th>Дата</th>
+                        <th>№ Фактуры / Счета</th>
                         <th>Магазин</th>
                         <th>Сумма</th>
                         <th>Оплачено</th>
@@ -455,25 +489,77 @@
                     </tr>
                     </thead>
                     <tbody id="invoices-table-body">
-                    <tr th:each="inv : ${invoices}" th:data-manager="${inv.managerId}">
-                        <!-- ИСПРАВЛЕНО: Выводим дату инвойса в формате yyyy-MM-dd -->
-                        <td th:text="${inv.createdAt != null ? #temporals.format(inv.createdAt, 'yyyy-MM-dd') : '---'}"></td>
+                    <tr th:each="inv : ${invoices}"
+                        th:with="isFullyPaid=(${inv.paidAmount != null and inv.totalAmount != null and inv.paidAmount.compareTo(inv.totalAmount) >= 0}),
+                                 daysOld=(${inv.createdAt != null ? T(java.time.temporal.ChronoUnit).DAYS.between(inv.createdAt, T(java.time.LocalDateTime).now()) : 0}),
+                                 isOverdue=(${!isFullyPaid and daysOld > 14}),
+                                 realManager=${(clientManagers != null and clientManagers.containsKey(inv.shopName)) ? clientManagers.get(inv.shopName) : inv.managerId},
+                                 realInn=${(clientInns != null and clientInns.containsKey(inv.shopName)) ? clientInns.get(inv.shopName) : ''}"
+                        th:data-id="${inv.id}"
+                        th:data-manager="${realManager}"
+                        th:data-shop="${inv.shopName}"
+                        th:data-inn="${realInn}"
+                        th:data-inv-num="${inv.invoiceNumber}"
 
-                        <td th:text="${inv.invoiceNumber}"></td>
-                        <td th:text="${inv.shopName}" style="font-weight:700;"></td>
-                        <td th:text="${#numbers.formatDecimal(inv.totalAmount, 1, 'WHITESPACE', 2, 'POINT') + ' ֏'}"></td>
-                        <td class="price-up">
-                    <span th:with="val=${inv.paidAmount != null ? inv.paidAmount.doubleValue() : 0}"
-                          th:text="${(val == 0) ? '0 ֏' : ((val % 1 == 0) ? #numbers.formatInteger(val, 1, 'WHITESPACE') : #numbers.formatDecimal(val, 1, 'WHITESPACE', 2, 'POINT').replaceAll('0$', '')) + ' ֏'}">
-                    </span>
+                        th:data-tax-num="${inv.taxInvoiceNumber != null ? inv.taxInvoiceNumber : ''}"
+                        th:data-total="${inv.totalAmount != null ? inv.totalAmount : 0}"
+                        th:data-paid="${inv.paidAmount != null ? inv.paidAmount : 0}">
+
+
+                    <td style="text-align: center;">
+                            <input type="checkbox" class="invoice-row-check" th:value="${inv.id}"
+                                   onchange="updateInvoiceSelectionSummary()" style="width: 16px; height: 16px; cursor: pointer;">
                         </td>
+
                         <td>
-                    <span th:with="isFullyPaid=(${inv.paidAmount} >= ${inv.totalAmount}),
-                                   isPartial=(${inv.paidAmount} > 0 and ${inv.paidAmount} < ${inv.totalAmount})"
-                          th:class="|badge ${isFullyPaid ? 'bg-success text-white' : (isPartial ? 'bg-info text-dark' : 'bg-warning text-dark')}|"
-                          th:text="${isFullyPaid ? 'Оплачен' : (isPartial ? 'Частично' : 'Не Оплачен')}">
-                    </span>
+                            <span th:text="${inv.createdAt != null ? #temporals.format(inv.createdAt, 'yyyy-MM-dd') : '---'}"></span>
+                            <span th:if="${isOverdue}" class="badge bg-danger text-white" style="font-size: 10px; margin-left: 4px;"
+                                  th:text="'⚠️ ' + ${daysOld} + ' дн.'"></span>
                         </td>
+
+                        <!-- КОЛОНКА: Крупно № налоговой фактуры (с вводом по Enter и кнопкой ✏️), снизу мелко внутренний INV -->
+                        <td>
+                            <div th:id="'tax-view-' + ${inv.id}"
+                                 th:style="${(inv.taxInvoiceNumber != null and !inv.taxInvoiceNumber.isEmpty()) ? 'display: flex; align-items: center; gap: 6px;' : 'display: none;'}">
+                                <b th:id="'tax-text-' + ${inv.id}" th:text="${inv.taxInvoiceNumber}" style="font-size: 14px; color: #0f172a;"></b>
+                                <button type="button" th:onclick="'enableTaxNumberEdit(' + ${inv.id} + ')'"
+                                        title="Изменить номер фактуры"
+                                        style="background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 5px; padding: 1px 5px; font-size: 11px; cursor: pointer;">✏️</button>
+                            </div>
+
+                            <div th:id="'tax-edit-' + ${inv.id}"
+                                 th:style="${(inv.taxInvoiceNumber == null or inv.taxInvoiceNumber.isEmpty()) ? 'display: flex; align-items: center; gap: 4px;' : 'display: none;'}">
+                                <input type="text" th:id="'tax-input-' + ${inv.id}"
+                                       th:value="${inv.taxInvoiceNumber}"
+                                       placeholder="№ фактуры + Enter"
+                                       th:onkeydown="'if(event.key === \'Enter\') { event.preventDefault(); saveTaxInvoiceNumber(' + ${inv.id} + '); }'"
+                                       style="width: 145px; font-size: 12px; padding: 3px 6px; border: 1px solid #94a3b8; border-radius: 5px; font-weight: 600;">
+                            </div>
+
+                            <small style="color: #64748b; font-size: 11px; display: block; margin-top: 2px;" th:text="${inv.invoiceNumber}"></small>
+                        </td>
+
+                        <td>
+                            <span th:text="${inv.shopName}" style="font-weight:700;"></span>
+                            <small th:if="${realManager != null and !realManager.isEmpty()}" style="color: #64748b; display: block; font-size: 11px;" th:text="'Мен: ' + ${realManager}"></small>
+                        </td>
+
+
+                        <td th:text="${#numbers.formatDecimal(inv.totalAmount, 1, 'WHITESPACE', 2, 'POINT') + ' ֏'}"></td>
+
+                        <td class="price-up">
+                            <span th:with="val=${inv.paidAmount != null ? inv.paidAmount.doubleValue() : 0}"
+                                  th:text="${(val == 0) ? '0 ֏' : ((val % 1 == 0) ? #numbers.formatInteger(val, 1, 'WHITESPACE') : #numbers.formatDecimal(val, 1, 'WHITESPACE', 2, 'POINT').replaceAll('0$', '')) + ' ֏'}">
+                            </span>
+                        </td>
+
+                        <td>
+                            <span th:with="isPartial=(${inv.paidAmount} > 0 and ${inv.paidAmount} < ${inv.totalAmount})"
+                                  th:class="|badge ${isFullyPaid ? 'bg-success text-white' : (isPartial ? 'bg-info text-dark' : 'bg-warning text-dark')}|"
+                                  th:text="${isFullyPaid ? 'Оплачен' : (isPartial ? 'Частично' : 'Не Оплачен')}">
+                            </span>
+                        </td>
+
                         <td>
                             <div style="display: flex; gap: 5px;">
                                 <button class="btn-primary" style="padding:5px;"
@@ -483,11 +569,17 @@
                                         th:onclick="'printInvoiceInline(\'/admin/invoices/print-payments/' + ${inv.id} + '\')'">
                                     🖨 Печать
                                 </button>
+                                <button th:if="${!isFullyPaid}" class="btn-primary"
+                                        style="background:#f59e0b; padding:5px 8px;"
+                                        title="Списать / зачесть возврат по этому счету"
+                                        th:onclick="'openReturnOffsetModal(' + ${inv.id} + ')'">↩️
+                                </button>
                             </div>
                         </td>
+
                     </tr>
                     <tr th:if="${#lists.isEmpty(invoices)}">
-                        <td colspan="7" style="text-align: center; padding: 20px; color: var(--text-muted);"> <!-- ИСПРАВЛЕНО: colspan увеличен до 7 -->
+                        <td colspan="8" style="text-align: center; padding: 20px; color: var(--text-muted);">
                             За выбранный период счетов не найдено.
                         </td>
                     </tr>
@@ -501,13 +593,14 @@
                     <a th:href="@{/admin(activeTab='tab-invoices', invoicePage=${invCurrentPage - 1}, invoiceStart=${invoiceStart}, invoiceEnd=${invoiceEnd}, invoiceStatus=${selectedInvStatus}, invoiceSearch=${invoiceSearch})}"
                        th:if="${invCurrentPage > 0}" class="btn-ghost">← Назад</a>
                     <span style="font-weight: 700; background: #f1f5f9; padding: 5px 15px; border-radius: 20px; font-size: 13px; border: 1px solid #e2e8f0;">
-                Страница <span th:text="${invCurrentPage + 1}"></span> из <span th:text="${invTotalPages}"></span>
-            </span>
+                        Страница <span th:text="${invCurrentPage + 1}"></span> из <span th:text="${invTotalPages}"></span>
+                    </span>
                     <a th:href="@{/admin(activeTab='tab-invoices', invoicePage=${invCurrentPage + 1}, invoiceStart=${invoiceStart}, invoiceEnd=${invoiceEnd}, invoiceStatus=${selectedInvStatus}, invoiceSearch=${invoiceSearch})}"
                        th:if="${invCurrentPage < invTotalPages - 1}" class="btn-ghost">Вперед →</a>
                 </div>
             </div>
         </div>
+
 
         <div id="tab-clients" class="tab-pane">
 
@@ -1514,8 +1607,8 @@
         </div>
 
         <div id="modal-payment" class="modal">
-            <div class="modal-content" style="width: 450px; border-top: 5px solid #10b981;">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+            <div class="modal-content" style="width: 480px; border-top: 5px solid #10b981;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
                     <h3 style="margin: 0; color: #1e293b;">💳 Регистрация оплаты</h3>
                     <button onclick="closeModal('modal-payment')"
                             style="background:none; border:none; font-size:24px; cursor:pointer;">&times;
@@ -1523,24 +1616,37 @@
                 </div>
 
                 <input type="hidden" id="pay-invoice-id">
+                <input type="hidden" id="pay-batch-ids">
 
-                <div style="background: #f0fdf4; padding: 15px; border-radius: 12px; margin-bottom: 20px;">
-                    <small style="color: #166534; font-weight: 700; text-transform: uppercase;">Номер счета:</small>
-                    <div id="pay-invoice-display" style="font-size: 18px; font-weight: 800; color: #1e293b;">---</div>
+                <div style="background: #f0fdf4; padding: 14px; border-radius: 12px; margin-bottom: 16px; border: 1px solid #bbf7d0;">
+                    <small style="color: #166534; font-weight: 700; text-transform: uppercase;">Фактура / Счет:</small>
+                    <div id="pay-invoice-display" style="font-size: 16px; font-weight: 800; color: #1e293b; margin-top: 2px;">---</div>
+
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; padding-top: 10px; border-top: 1px dashed #86efac;">
+                        <div>
+                            <small style="color: #64748b; font-weight: 700;">ОБЩИЙ ДОЛГ МАГАЗИНА:</small><br>
+                            <b id="pay-client-total-debt" style="font-size: 15px; color: #ef4444;">0 ֏</b>
+                        </div>
+                        <div>
+                            <small style="color: #64748b; font-weight: 700;">СУММА ВЫБРАННОГО:</small><br>
+                            <b id="pay-selected-invoice-debt" style="font-size: 15px; color: #0f172a;">0 ֏</b>
+                        </div>
+                    </div>
                 </div>
 
                 <div class="mb-3">
                     <label style="font-size: 11px; font-weight: 800; color: #64748b;">СУММА ОПЛАТЫ (֏)</label>
-                    <input type="number" id="pay-amount" class="form-control form-control-lg"
+                    <input type="number" step="0.01" id="pay-amount" class="form-control form-control-lg"
                            placeholder="Введите сумму..." style="font-weight: 800; color: #10b981;">
                 </div>
 
                 <div class="mb-4">
                     <label style="font-size: 11px; font-weight: 800; color: #64748b;">СПОСОБ ОПЛАТЫ</label>
                     <select id="pay-comment" class="form-select">
+                        <option value="Перевод" selected>Перевод</option>
                         <option value="Наличные">Наличные</option>
-                        <option value="Перевод">Перевод</option>
                     </select>
+
                 </div>
 
                 <div style="display: flex; gap: 10px;">
@@ -1553,6 +1659,52 @@
                 </div>
             </div>
         </div>
+
+        <div id="modal-return-offset" class="modal">
+            <div class="modal-content" style="width: 460px; border-top: 5px solid #f59e0b;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+                    <h3 style="margin: 0; color: #1e293b;">↩️ Зачет возврата по счету</h3>
+                    <button onclick="closeModal('modal-return-offset')"
+                            style="background:none; border:none; font-size:24px; cursor:pointer;">&times;
+                    </button>
+                </div>
+
+                <input type="hidden" id="offset-invoice-id">
+
+                <div style="background: #fffbeb; padding: 14px; border-radius: 12px; margin-bottom: 16px; border: 1px solid #fde68a;">
+                    <small style="color: #92400e; font-weight: 700; text-transform: uppercase;">Счет / Фактура:</small>
+                    <div id="offset-invoice-display" style="font-size: 16px; font-weight: 800; color: #1e293b; margin-top: 2px;">---</div>
+                    <div style="margin-top: 8px; padding-top: 8px; border-top: 1px dashed #fcd34d;">
+                        <small style="color: #64748b; font-weight: 700;">ОСТАТОК ПО СЧЕТУ:</small>
+                        <b id="offset-invoice-remaining" style="font-size: 15px; color: #0f172a; margin-left: 6px;">0 ֏</b>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label style="font-size: 11px; font-weight: 800; color: #64748b;">СУММА ВОЗВРАТА ДЛЯ СПИСАНИЯ СО СЧЕТА (֏)</label>
+                    <input type="number" step="0.01" id="offset-amount" class="form-control form-control-lg"
+                           placeholder="Введите сумму возврата..." style="font-weight: 800; color: #d97706;">
+                    <small style="color: #64748b; font-size: 11px; display: block; margin-top: 4px;">
+                        * Уменьшит остаток только этого счета. Общий долг клиента в БД не изменится.
+                    </small>
+                </div>
+
+                <div class="mb-4">
+                    <label style="font-size: 11px; font-weight: 800; color: #64748b;">КОММЕНТАРИЙ (НЕОБЯЗАТЕЛЬНО)</label>
+                    <input type="text" id="offset-comment" class="form-control" placeholder="Например: Возврат №...">
+                </div>
+
+                <div style="display: flex; gap: 10px;">
+                    <button class="btn-primary" onclick="submitReturnOffset()"
+                            style="flex: 2; background: #f59e0b; height: 45px; font-weight: 700;">ЗАЧЕСТЬ ВОЗВРАТ
+                    </button>
+                    <button class="btn-primary" onclick="closeModal('modal-return-offset')"
+                            style="flex: 1; background: #64748b; height: 45px;">ОТМЕНА
+                    </button>
+                </div>
+            </div>
+        </div>
+
 
         <div id="modal-product-create-new" class="modal">
             <div class="modal-content" style="width: 700px;">

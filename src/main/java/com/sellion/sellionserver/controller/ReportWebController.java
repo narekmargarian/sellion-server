@@ -134,16 +134,32 @@ public class ReportWebController {
                 }
             }
 
+            Set<String> cleanSelectedClients = (request.getClients() != null && !request.getClients().isEmpty())
+                    ? request.getClients().stream()
+                    .filter(Objects::nonNull)
+                    .map(String::trim)
+                    .filter(s -> !s.isEmpty())
+                    .collect(Collectors.toSet())
+                    : Collections.emptySet();
+
             Map<Long, Order> uniqueOrdersMap = new java.util.LinkedHashMap<>();
             if (orders != null) {
                 for (Order o : orders) {
                     if (o != null && o.getId() != null && o.getStatus() != OrderStatus.CANCELLED) {
+                        if (!cleanSelectedClients.isEmpty()) {
+                            String orderShop = (o.getShopName() != null) ? o.getShopName().trim() : "";
+                            if (!cleanSelectedClients.contains(orderShop)) {
+                                continue;
+                            }
+                        }
                         uniqueOrdersMap.putIfAbsent(o.getId(), o);
                     }
                 }
             }
 
             List<Order> filteredOrders = new java.util.ArrayList<>(uniqueOrdersMap.values());
+
+
 
             Map<Long, String> productNamesMap = new HashMap<>();
             try {

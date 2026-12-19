@@ -151,19 +151,49 @@ public class MainWebController {
 
         // Подготовка параметров для фильтра инвойсов
         String managerParam = (invoiceManager != null && !invoiceManager.isEmpty()) ? invoiceManager : null;
-        String statusParam = (invoiceStatus != null && !invoiceStatus.isEmpty()) ? invoiceStatus : null;
 
         List<Invoice> allInvoicesForPeriod = invoiceRepository.findAllFilteredInvoicesNoPage(
-                invStartDT, invEndDT, managerParam, statusParam);
+                invStartDT, invEndDT, managerParam, null);
 
-        // Фильтрация по текстовому поиску (название магазина или номер счета)
         String searchTrimmed = (invoiceSearch != null && !invoiceSearch.trim().isEmpty()) ? invoiceSearch.trim().toLowerCase() : null;
-        List<Invoice> filteredInvoices = allInvoicesForPeriod.stream()
+        String statusTrimmed = (invoiceStatus != null && !invoiceStatus.trim().isEmpty()) ? invoiceStatus.trim() : null;
+
+        // Все магазины из базы, у которых название или ИНН совпадает с введённым поиском (например "էվրի")
+        Set<String> shopsMatchingSearch = (searchTrimmed == null) ? Collections.emptySet() :
+                clientRepository.findAllByIsDeletedFalse().stream()
+                        .filter(c -> c != null && c.getName() != null)
+                        .filter(c -> c.getName().toLowerCase().contains(searchTrimmed)
+                                || (c.getInn() != null && c.getInn().toLowerCase().contains(searchTrimmed)))
+                        .map(c -> c.getName().trim().toLowerCase())
+                        .collect(Collectors.toSet());
+
+        // Счета периода с учётом поиска по магазину/сети/ИНН (до фильтра по статусу Оплачен/Не Оплачен)
+        List<Invoice> periodInvoicesBySearch = allInvoicesForPeriod.stream()
                 .filter(inv -> {
                     if (searchTrimmed == null) return true;
-                    boolean matchShop = inv.getShopName() != null && inv.getShopName().toLowerCase().contains(searchTrimmed);
+                    boolean matchShop = inv.getShopName() != null && (
+                            inv.getShopName().toLowerCase().contains(searchTrimmed)
+                                    || shopsMatchingSearch.contains(inv.getShopName().trim().toLowerCase())
+                    );
                     boolean matchNum = inv.getInvoiceNumber() != null && inv.getInvoiceNumber().toLowerCase().contains(searchTrimmed);
-                    return matchShop || matchNum;
+                    boolean matchTax = inv.getTaxInvoiceNumber() != null && inv.getTaxInvoiceNumber().toLowerCase().contains(searchTrimmed);
+                    return matchShop || matchNum || matchTax;
+                })
+                .collect(Collectors.toList());
+
+        List<Invoice> filteredInvoices = periodInvoicesBySearch.stream()
+                .filter(inv -> {
+                    if (statusTrimmed == null) return true;
+                    BigDecimal tot = inv.getTotalAmount() != null ? inv.getTotalAmount() : BigDecimal.ZERO;
+                    BigDecimal pd = inv.getPaidAmount() != null ? inv.getPaidAmount() : BigDecimal.ZERO;
+                    boolean isPaid = tot.compareTo(BigDecimal.ZERO) > 0 && pd.compareTo(tot) >= 0;
+                    boolean isPart = pd.compareTo(BigDecimal.ZERO) > 0 && pd.compareTo(tot) < 0;
+                    boolean isUnpaid = pd.compareTo(BigDecimal.ZERO) <= 0;
+
+                    if ("Оплачен".equals(statusTrimmed) && !isPaid) return false;
+                    if ("Частично".equals(statusTrimmed) && !isPart) return false;
+                    if ("Не Оплачен".equals(statusTrimmed) && !isUnpaid) return false;
+                    return true;
                 })
                 .collect(Collectors.toList());
 
@@ -181,21 +211,40 @@ public class MainWebController {
                 invoicesList, PageRequest.of(invoicePage, pageSize), totalElements
         );
 
-        BigDecimal periodTotalAmount = allInvoicesForPeriod.stream()
+        BigDecimal periodTotalAmount = periodInvoicesBySearch.stream()
                 .map(inv -> inv.getTotalAmount() != null ? inv.getTotalAmount() : BigDecimal.ZERO)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-        BigDecimal periodPaidAmount = allInvoicesForPeriod.stream()
+        BigDecimal periodPaidAmount = periodInvoicesBySearch.stream()
                 .map(inv -> inv.getPaidAmount() != null ? inv.getPaidAmount() : BigDecimal.ZERO)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
+        BigDecimal periodGrossDebt = periodTotalAmount.subtract(periodPaidAmount).setScale(2, RoundingMode.HALF_UP);
+
+        Set<String> matchedShopNames = periodInvoicesBySearch.stream()
+                .map(Invoice::getShopName)
+                .filter(Objects::nonNull)
+                .map(s -> s.trim().toLowerCase())
+                .collect(Collectors.toSet());
+
         BigDecimal periodReturnsSum = returnOrderRepository.findReturnsBetweenDates(invStartDT, invEndDT).stream()
                 .filter(r -> r != null && r.getStatus() == ReturnStatus.CONFIRMED)
+                .filter(r -> {
+                    if (searchTrimmed == null) return true;
+                    String rShop = r.getShopName() != null ? r.getShopName().trim().toLowerCase() : "";
+                    return rShop.contains(searchTrimmed) || shopsMatchingSearch.contains(rShop) || matchedShopNames.contains(rShop);
+                })
                 .map(r -> r.getTotalAmount() != null ? r.getTotalAmount() : BigDecimal.ZERO)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+                .reduce(BigDecimal.ZERO, BigDecimal::add)
+                .setScale(2, RoundingMode.HALF_UP);
 
-        // Чистый долг выбранного периода для карточки периода
-        BigDecimal periodInvoiceDebt = periodTotalAmount.subtract(periodPaidAmount).subtract(periodReturnsSum).setScale(2, RoundingMode.HALF_UP);
+        // Чистый долг выбранного периода (Счета минус Возвраты)
+        BigDecimal periodInvoiceDebt = periodGrossDebt.subtract(periodReturnsSum).setScale(2, RoundingMode.HALF_UP);
+
+        model.addAttribute("periodGrossDebt", periodGrossDebt);
+        model.addAttribute("periodReturnsSum", periodReturnsSum);
+
+
 
         long activeOrdersCount = allOrdersForPeriod.size();
         BigDecimal avgCheck = (activeOrdersCount == 0) ? BigDecimal.ZERO : rawSales.divide(BigDecimal.valueOf(activeOrdersCount), 2, RoundingMode.HALF_UP);
@@ -399,8 +448,27 @@ public class MainWebController {
                         (existing, replacement) -> existing
                 ));
 
+        Map<String, String> clientManagers = allActiveForMap.stream()
+                .filter(c -> c != null && c.getName() != null && c.getManagerId() != null)
+                .collect(Collectors.toMap(
+                        Client::getName,
+                        Client::getManagerId,
+                        (existing, replacement) -> existing
+                ));
+
+        Map<String, String> clientInns = allActiveForMap.stream()
+                .filter(c -> c != null && c.getName() != null && c.getInn() != null && !c.getInn().trim().isEmpty())
+                .collect(Collectors.toMap(
+                        Client::getName,
+                        c -> c.getInn().trim(),
+                        (existing, replacement) -> existing
+                ));
+
         model.addAttribute("clientDebts", clientDebts);
+        model.addAttribute("clientManagers", clientManagers);
+        model.addAttribute("clientInns", clientInns);
         model.addAttribute("paymentMethods", PaymentMethod.values());
+
         model.addAttribute("returnReasons", ReasonsReturn.values());
         model.addAttribute("activeTab", activeTab);
     }

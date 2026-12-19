@@ -40,12 +40,14 @@ public class ManagerApiKeyApiController {
         }
 
         // Вызываем обновленный метод сервиса
+        // Вызываем метод сервиса
         apiKeyService.generateKeyForManager(managerId);
 
         return ResponseEntity.ok(Map.of(
                 "message", "Ключ для менеджера " + managerId + " успешно создан/обновлен",
                 "format", "sellion.rivento.mg." + managerId
         ));
+
     }
 
     @DeleteMapping("/delete/{managerId}")

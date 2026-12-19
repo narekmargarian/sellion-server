@@ -20,9 +20,12 @@ public class CustomUserDetailsService implements UserDetailsService {
         User user = userRepository.findByUsername(username)
                 .orElseThrow(() -> new UsernameNotFoundException("Пользователь не найден: " + username));
 
+        boolean isEnabled = Boolean.TRUE.equals(user.getEnabled());
+
         return org.springframework.security.core.userdetails.User.builder()
                 .username(user.getUsername())
                 .password(user.getPassword())
+                .disabled(!isEnabled)
                 // Добавляем префикс ROLE_ как требует Spring Security
                 .authorities("ROLE_" + user.getRole().name())
                 .build();

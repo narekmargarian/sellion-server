@@ -21,6 +21,8 @@ public class Invoice {
     private Long id;
     // Номер счета (можно сделать красивый, например 2026-0001)
     private String invoiceNumber;
+    @Column(name = "tax_invoice_number", length = 100)
+    private String taxInvoiceNumber;
 
     @OneToOne
     @JoinColumn(name = "order_id")

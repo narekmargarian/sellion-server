@@ -137,6 +137,19 @@ public class SyncController {
         int errorCount = 0;
         List<String> errorMessages = new ArrayList<>();
 
+        // Предварительная загрузка цен всех товаров из пачки возвратов одним SQL-запросом
+        Set<Long> allReturnProductIds = returns.stream()
+                .filter(r -> r.getItems() != null)
+                .flatMap(r -> r.getItems().keySet().stream())
+                .collect(Collectors.toSet());
+
+        Map<Long, BigDecimal> productPrices = productRepository.findAllById(allReturnProductIds).stream()
+                .collect(Collectors.toMap(
+                        Product::getId,
+                        p -> p.getPrice() != null ? p.getPrice() : BigDecimal.ZERO,
+                        (existing, replacement) -> existing
+                ));
+
         for (ReturnOrder ret : returns) {
             try {
                 // Проверка на дубликат возврата
@@ -152,16 +165,17 @@ public class SyncController {
                     ret.setCreatedAt(LocalDateTime.now());
                 }
 
-                // Расчет суммы возврата
+                // Расчет суммы возврата из кэша без лишних запросов к БД
                 BigDecimal total = BigDecimal.ZERO;
                 if (ret.getItems() != null) {
                     for (Map.Entry<Long, Integer> entry : ret.getItems().entrySet()) {
-                        BigDecimal price = productRepository.findById(entry.getKey())
-                                .map(Product::getPrice).orElse(BigDecimal.ZERO);
+                        BigDecimal price = productPrices.getOrDefault(entry.getKey(), BigDecimal.ZERO);
                         total = total.add(price.multiply(BigDecimal.valueOf(entry.getValue())));
                     }
                 }
                 ret.setTotalAmount(total.setScale(2, RoundingMode.HALF_UP));
+
+
 
                 returnOrderRepository.save(ret);
                 savedCount++;

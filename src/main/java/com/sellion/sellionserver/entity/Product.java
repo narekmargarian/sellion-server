@@ -34,6 +34,9 @@ public class Product {
     private LocalDate expiryDate;
     private BigDecimal promoPercent = BigDecimal.ZERO;
 
+    @Column(name = "image_url", length = 500)
+    private String imageUrl;
+
 
 
 }

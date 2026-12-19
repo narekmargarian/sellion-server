@@ -8,6 +8,8 @@ import java.util.List;
 
 @Repository
 public interface StockMovementRepository extends JpaRepository<StockMovement, Long> {
-    // Метод для получения истории конкретного товара
-    List<StockMovement> findAllByProductNameOrderByTimestampDesc(String productName);
+    java.util.List findAllByProductNameOrderByTimestampDesc(String productName);
+    boolean existsByProductNameAndTypeAndReasonContaining(String productName, String type, String reasonPart);
+
+
 }

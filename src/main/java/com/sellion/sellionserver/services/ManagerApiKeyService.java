@@ -22,13 +22,9 @@ public class ManagerApiKeyService {
         return apiKeyRepository.findAll();
     }
 
-    /**
-     * Генерирует (или обновляет) хэш ключа на основе ID менеджера.
-     * Используется формат: sellion.rivento.mg.managerId
-     */
     @Transactional
     public void generateKeyForManager(String managerId) {
-        // 1. Формируем сырой ключ по вашему стандарту
+        // 1. Формируем сырой ключ по вашему стандарту (совместимо с Android)
         String rawKey = "sellion.rivento.mg." + managerId;
 
         // 2. Хэшируем его для безопасного хранения в БД
@@ -43,8 +39,9 @@ public class ManagerApiKeyService {
 
         apiKeyRepository.save(apiKeyEntry);
 
-        log.info("API-ключ для менеджера {} успешно захеширован и сохранен в БД", managerId);
     }
+
+
 
     /**
      * Метод для массовой инициализации всех менеджеров из вашего Enum (ManagerId)

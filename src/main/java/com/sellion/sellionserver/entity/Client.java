@@ -7,6 +7,8 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.Map;
 
 @Entity
 @Table(name = "clients")
@@ -34,5 +36,21 @@ public class Client {
     private String bankName;
     private String category;
     private BigDecimal defaultPercent = BigDecimal.ZERO;
+
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "client_category_discounts", joinColumns = @JoinColumn(name = "client_id"))
+    @MapKeyColumn(name = "category_name")
+    @Column(name = "discount_percent", precision = 10, scale = 2)
+    private Map<String, BigDecimal> categoryDiscounts = new HashMap<>();
+
+    public BigDecimal getDiscountForCategory(String productCategory) {
+        if (productCategory != null && !productCategory.trim().isEmpty() && categoryDiscounts != null) {
+            BigDecimal catDiscount = categoryDiscounts.get(productCategory.trim());
+            if (catDiscount != null) {
+                return catDiscount;
+            }
+        }
+        return defaultPercent != null ? defaultPercent : BigDecimal.ZERO;
+    }
 
 }
