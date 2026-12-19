@@ -3695,6 +3695,15 @@ function openPaymentModal(invoiceId) {
     openModal('modal-payment');
 }
 
+function getExactClientDebtByName(shopName) {
+    const cleanName = (shopName || '').trim();
+    if (window.allClientDebts && window.allClientDebts[cleanName] !== undefined) {
+        return parseFloat(window.allClientDebts[cleanName]) || 0;
+    }
+    const clientObj = (clientsData || []).find(c => c.name && c.name.trim() === cleanName);
+    return clientObj ? (parseFloat(clientObj.debt) || 0) : null;
+}
+
 function openBatchPaymentModal() {
     const selectedItems = Object.values(getSavedSelectedInvoices());
 
@@ -3702,8 +3711,15 @@ function openBatchPaymentModal() {
         return showToast("Выберите хотя бы один счет", "info");
     }
 
-    const ids = selectedItems.map(item => item.id);
     const shops = [...new Set(selectedItems.map(item => item.shop))];
+    const inns = [...new Set(selectedItems.map(item => (item.inn || '').trim()).filter(Boolean))];
+    const hasItemsWithoutInn = selectedItems.some(item => !(item.inn || '').trim());
+
+    if (shops.length > 1 && (hasItemsWithoutInn || inns.length !== 1)) {
+        return showToast("Нельзя оплатить сразу разные магазины! Выберите счета одного магазина или одной сети с общим ИНН.", "error");
+    }
+
+    const ids = selectedItems.map(item => item.id);
     const docLabels = selectedItems.map(item => item.taxNum ? `${item.taxNum} (${item.invNum})` : item.invNum);
 
     let totalSelectedUnpaid = 0;
@@ -3712,27 +3728,49 @@ function openBatchPaymentModal() {
     });
     totalSelectedUnpaid = roundHalfUp(totalSelectedUnpaid);
 
+    // Считаем общий долг всех точек этой сети / магазина из полной карты window.allClientDebts
+    let clientTotalDebt = 0;
+    let foundAny = false;
+    shops.forEach(sName => {
+        const d = getExactClientDebtByName(sName);
+        if (d !== null) {
+            clientTotalDebt += d;
+            foundAny = true;
+        }
+    });
+    if (!foundAny) clientTotalDebt = totalSelectedUnpaid;
 
-    let clientTotalDebt = totalSelectedUnpaid;
-    if (shops.length === 1) {
-        const clientObj = (clientsData || []).find(c => c.name && c.name.trim() === shops[0]);
-        if (clientObj) clientTotalDebt = parseFloat(clientObj.debt) || 0;
+    const entityTitle = inns.length === 1
+        ? (shops.length > 1 ? `Сеть (ИНН: ${inns[0]}, точек: ${shops.length})` : `${shops[0]} (ИНН: ${inns[0]})`)
+        : shops[0];
+
+    const previewLimit = 5;
+    let docsHtml = '';
+    if (docLabels.length <= previewLimit) {
+        docsHtml = `<small style="color:#475569; font-weight:600;">${docLabels.join(', ')}</small>`;
     } else {
-        clientTotalDebt = shops.reduce((acc, sName) => {
-            const cObj = (clientsData || []).find(c => c.name && c.name.trim() === sName);
-            return acc + (cObj ? (parseFloat(cObj.debt) || 0) : 0);
-        }, 0);
+        const firstPart = docLabels.slice(0, previewLimit).join(', ');
+        const restCount = docLabels.length - previewLimit;
+        docsHtml = `
+            <small style="color:#475569; font-weight:600;">
+                ${firstPart}
+                <span id="pay-docs-more-list" style="display:none;">, ${docLabels.slice(previewLimit).join(', ')}</span>
+                <a href="javascript:void(0)" id="pay-docs-toggle-link"
+                   onclick="const el=document.getElementById('pay-docs-more-list'); const open=el.style.display==='inline'; el.style.display=open?'none':'inline'; this.innerText=open?' ... и ещё ${restCount} (показать)':' (свернуть)';"
+                   style="color:#0ea5e9; font-weight:700; text-decoration:underline; margin-left:4px;">... и ещё ${restCount} (показать)</a>
+            </small>
+        `;
     }
 
     document.getElementById('pay-invoice-id').value = '';
     document.getElementById('pay-batch-ids').value = JSON.stringify(ids);
 
     document.getElementById('pay-invoice-display').innerHTML =
-        `Выбрано счетов: ${ids.length} шт.<br><small style="color:#475569; font-weight:600;">${docLabels.join(', ')}</small>`;
-    document.getElementById('pay-client-total-debt').innerText = formatSmartJS(clientTotalDebt) + ' ֏';
+        `Выбрано счетов: ${ids.length} шт. <small style="color:#0f172a; font-weight:700;">— ${entityTitle}</small><br>${docsHtml}`;
+    document.getElementById('pay-client-total-debt').innerText = formatSmartJS(roundHalfUp(clientTotalDebt)) + ' ֏';
     document.getElementById('pay-selected-invoice-debt').innerText = formatSmartJS(totalSelectedUnpaid) + ' ֏';
 
-    const suggestedPay = (clientTotalDebt > 0 && clientTotalDebt < totalSelectedUnpaid) ? clientTotalDebt : totalSelectedUnpaid;
+    const suggestedPay = (clientTotalDebt > 0 && clientTotalDebt < totalSelectedUnpaid) ? roundHalfUp(clientTotalDebt) : totalSelectedUnpaid;
     document.getElementById('pay-amount').value = suggestedPay > 0 ? suggestedPay : '';
 
     openModal('modal-payment');
@@ -3753,8 +3791,12 @@ function openReturnOffsetModal(invoiceId) {
         ? `Фактура: ${taxNum} <small style="color:#64748b; font-weight:600;">(${invNum})</small>`
         : `Счет: ${invNum}`;
 
+    const clientObj = (clientsData || []).find(c => c.name && c.name.trim() === shopName.trim());
+    const clientTotalDebt = clientObj ? (parseFloat(clientObj.debt) || 0) : remaining;
+
     document.getElementById('offset-invoice-display').innerHTML = `${titleText}<br><small style="color:#475569;">Магазин: ${shopName}</small>`;
     document.getElementById('offset-invoice-remaining').innerText = formatSmartJS(remaining) + ' ֏';
+    document.getElementById('offset-client-total-debt').innerText = formatSmartJS(clientTotalDebt) + ' ֏';
     document.getElementById('offset-amount').value = '';
     document.getElementById('offset-comment').value = '';
 

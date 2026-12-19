@@ -38,6 +38,8 @@ public class MainWebController {
     private final AuditLogRepository auditLogRepository;
     private final ManagerTargetRepository managerTargetRepository;
     private final PromoActionRepository promoRepository;
+    private final PaymentRepository paymentRepository;
+
 
     @GetMapping
     public String showDashboard(
@@ -227,7 +229,7 @@ public class MainWebController {
                 .map(s -> s.trim().toLowerCase())
                 .collect(Collectors.toSet());
 
-        BigDecimal periodReturnsSum = returnOrderRepository.findReturnsBetweenDates(invStartDT, invEndDT).stream()
+        BigDecimal periodTotalReturns = returnOrderRepository.findReturnsBetweenDates(invStartDT, invEndDT).stream()
                 .filter(r -> r != null && r.getStatus() == ReturnStatus.CONFIRMED)
                 .filter(r -> {
                     if (searchTrimmed == null) return true;
@@ -238,11 +240,29 @@ public class MainWebController {
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(2, RoundingMode.HALF_UP);
 
-        // Чистый долг выбранного периода (Счета минус Возвраты)
-        BigDecimal periodInvoiceDebt = periodGrossDebt.subtract(periodReturnsSum).setScale(2, RoundingMode.HALF_UP);
+        // Считаем, сколько из этих возвратов уже зачтено напрямую в счета периода через кнопку "↩️"
+        List<Long> periodInvoiceIds = periodInvoicesBySearch.stream()
+                .map(Invoice::getId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toList());
+
+        BigDecimal periodOffsetReturns = periodInvoiceIds.isEmpty() ? BigDecimal.ZERO :
+                paymentRepository.findAllByInvoiceIdIn(periodInvoiceIds).stream()
+                        .filter(p -> p.getComment() != null && p.getComment().startsWith("Зачет возврата"))
+                        .map(p -> p.getAmount() != null ? p.getAmount() : BigDecimal.ZERO)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add)
+                        .setScale(2, RoundingMode.HALF_UP);
+
+        // Незачтённый остаток возвратов за период (не уходит ниже 0)
+        BigDecimal periodReturnsRemaining = periodTotalReturns.subtract(periodOffsetReturns).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+
+        // Чистый долг выбранного периода (Неоплаченные счета минус незачтённый остаток возвратов)
+        BigDecimal periodInvoiceDebt = periodGrossDebt.subtract(periodReturnsRemaining).setScale(2, RoundingMode.HALF_UP);
 
         model.addAttribute("periodGrossDebt", periodGrossDebt);
-        model.addAttribute("periodReturnsSum", periodReturnsSum);
+        model.addAttribute("periodReturnsSum", periodReturnsRemaining);
+        model.addAttribute("periodTotalReturns", periodTotalReturns);
+
 
 
 

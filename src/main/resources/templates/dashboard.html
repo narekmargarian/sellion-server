@@ -416,7 +416,13 @@
                           th:with="val=${periodReturnsSum != null ? periodReturnsSum.doubleValue() : 0}"
                           th:text="${(val == 0) ? '0 ֏' : ((val % 1 == 0) ? #numbers.formatInteger(val, 1, 'WHITESPACE') : #numbers.formatDecimal(val, 1, 'WHITESPACE', 2, 'POINT').replaceAll('0$', '')) + ' ֏'}">
                     </span>
+                    <small th:if="${periodTotalReturns != null and periodTotalReturns.doubleValue() > 0}"
+                           style="color: #64748b; font-weight: 700; margin-left: 4px;"
+                           th:with="totVal=${periodTotalReturns.doubleValue()}"
+                           th:text="'(из ' + ${(totVal % 1 == 0) ? #numbers.formatInteger(totVal, 1, 'WHITESPACE') : #numbers.formatDecimal(totVal, 1, 'WHITESPACE', 2, 'POINT').replaceAll('0$', '')} + ' ֏)'">
+                    </small>
                 </div>
+
                 <div class="summary-item" style="border-left: 1px solid #bbf7d0; padding-left: 16px;">
                     <small>Чистый долг периода:</small><br>
                     <span class="price-down" style="color: #b91c1c; font-weight: 800;"
@@ -1674,10 +1680,17 @@
                 <div style="background: #fffbeb; padding: 14px; border-radius: 12px; margin-bottom: 16px; border: 1px solid #fde68a;">
                     <small style="color: #92400e; font-weight: 700; text-transform: uppercase;">Счет / Фактура:</small>
                     <div id="offset-invoice-display" style="font-size: 16px; font-weight: 800; color: #1e293b; margin-top: 2px;">---</div>
-                    <div style="margin-top: 8px; padding-top: 8px; border-top: 1px dashed #fcd34d;">
-                        <small style="color: #64748b; font-weight: 700;">ОСТАТОК ПО СЧЕТУ:</small>
-                        <b id="offset-invoice-remaining" style="font-size: 15px; color: #0f172a; margin-left: 6px;">0 ֏</b>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed #fcd34d;">
+                        <div>
+                            <small style="color: #64748b; font-weight: 700;">ОСТАТОК ПО СЧЕТУ:</small><br>
+                            <b id="offset-invoice-remaining" style="font-size: 15px; color: #0f172a;">0 ֏</b>
+                        </div>
+                        <div>
+                            <small style="color: #64748b; font-weight: 700;">ОБЩИЙ ДОЛГ МАГАЗИНА:</small><br>
+                            <b id="offset-client-total-debt" style="font-size: 15px; color: #ef4444;">0 ֏</b>
+                        </div>
                     </div>
+
                 </div>
 
                 <div class="mb-3">
@@ -2141,6 +2154,7 @@
             const fullManagersList = /*[[${managers}]]*/ [] ?? [];
             const paymentMethods = /*[[${paymentMethods}]]*/ [] ?? [];
             const returnReasons = /*[[${returnReasons}]]*/ [] ?? [];
+            window.allClientDebts = /*[[${clientDebts}]]*/ {};
 
             console.log("ERP System 2026 initialized. Data status: OK");
         </script>
